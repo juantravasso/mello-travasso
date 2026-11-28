@@ -5,7 +5,9 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { MensagemRecebida } from "../src/lib/whatsapp/vinculo";
 import type { ModeloAssistente, PedidoAoModelo } from "../src/services/ai/assistente.server";
 import { atendenteRespondeu, conversarComAssistente, limparMemoriasVencidas } from "../src/services/data/server/assistente/assistenteCore.server";
-import { criarConta as criarContaFinanceira, type ContextoContas } from "../src/services/data/server/contasCore.server";
+import { baixarConta, criarConta as criarContaFinanceira, type ContextoContas } from "../src/services/data/server/contasCore.server";
+import { processarResumosDiarios } from "../src/services/data/server/resumoDiario.server";
+import { lerBoleto, modulo11Bancario, type BoletoLido } from "../src/lib/boleto";
 import { gerarCodigoDeVinculo, tratarMensagemRecebida } from "../src/services/data/server/whatsappCore.server";
 import { processarAudioRecebido } from "../src/services/data/server/assistente/audio.server";
 import * as calendario from "../src/services/data/server/calendarioCore.server";
@@ -231,7 +233,7 @@ async function main(): Promise<void> {
     assert.equal(r2.is_error, true);
     const a = await acoes(c.usuarioId);
     assert.deepEqual(a.map((x) => [x.ferramenta, x.status]).sort(), [["apagar_tudo", "negada"], ["listar_contas", "invalida"]]);
-    assert.deepEqual(f.pedidos[0].tools.map((t) => t.name), ["listar_contas", "resumo_financeiro", "detalhar_conta", "lancar_conta", "dar_baixa", "alterar_conta", "cancelar_conta", "listar_compromissos", "criar_lembrete", "avisar_antes", "cancelar_compromisso"]);
+    assert.deepEqual(f.pedidos[0].tools.map((t) => t.name), ["listar_contas", "resumo_financeiro", "detalhar_conta", "quem_me_deve", "margem_projeto", "consultar_estoque", "resumo_diario", "lancar_conta", "dar_baixa", "alterar_conta", "cancelar_conta", "listar_compromissos", "criar_lembrete", "avisar_antes", "cancelar_compromisso"]);
   });
 
   await teste("7. falar com atendente: robô fica quieto; ASSISTENTE devolve; resposta do atendente no aparelho renova", async () => {
@@ -592,7 +594,7 @@ async function main(): Promise<void> {
     await conversarComAssistente(msg(chatColega, "cancela a visita"), f3);
     assert.match(conteudo(f3.resultados()[0]), /Só quem criou/);
     assert.equal((await prisma.compromisso.findUniqueOrThrow({ where: { id: doDono.id } })).status, "agendado");
-    assert.deepEqual(f3.pedidos[0].tools.map((t) => t.name), ["listar_compromissos", "criar_lembrete", "avisar_antes", "cancelar_compromisso"], "só calendário: nada de contas");
+    assert.deepEqual(f3.pedidos[0].tools.map((t) => t.name), ["resumo_diario", "listar_compromissos", "criar_lembrete", "avisar_antes", "cancelar_compromisso"], "só calendário (e o resumo): nada de contas");
   });
 
   await teste("26. áudio: vira texto, segue para o assistente e a resposta mostra o que foi ouvido", async () => {
@@ -634,6 +636,160 @@ async function main(): Promise<void> {
     assert.equal((await prisma.contaFinanceira.count({ where: { empresaId: c.empresaId } })), 1);
     assert.match(f2.enviadas.at(-1)!, /_Ouvi: "Sim\."_\n\nPronto!/);
   });
+  // ---------------- Etapa 5: gestão (quem me deve, margem, estoque), boleto e resumo diário ----------------
+  const diasDeHoje = (n: number) => {
+    const d = new Date(`${hoje()}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const dadosDe = (r: Anthropic.Beta.BetaToolResultBlockParam) => JSON.parse(conteudo(r));
+
+  await teste("28. quem me deve: agrupa por cliente, atrasados primeiro; quem não vê contas a receber nem recebe a ferramenta", async () => {
+    const c = await criarConta();
+    await lancar(c, { tipo: "receber", valor: 1000, favorecido: "Souza", vencimento: diasDeHoje(-10) });
+    await lancar(c, { tipo: "receber", valor: 500, favorecido: "souza ", vencimento: diasDeHoje(5) });
+    await lancar(c, { tipo: "receber", valor: 300, favorecido: "Lima", vencimento: diasDeHoje(3) });
+    await lancar(c, { tipo: "pagar", valor: 999, favorecido: "Fornecedor", vencimento: diasDeHoje(-2) });
+    const f = falsos([{ ferramentas: [{ nome: "quem_me_deve", args: {} }, { nome: "quem_me_deve", args: { so_atrasados: true } }] }, { texto: "ok" }]);
+    await conversarComAssistente(msg(c.chatId, "quem me deve?"), f);
+    const [todos, atrasados] = f.resultados().map(dadosDe);
+    assert.equal(todos.clientes, 2);
+    assert.equal(todos.totalAReceber, 1800);
+    assert.equal(todos.totalAtrasado, 1000);
+    assert.deepEqual(todos.porCliente[0], { cliente: "Souza", total: 1500, atrasado: 1000, contas: 2, vencimentoMaisAntigo: diasDeHoje(-10), diasDeAtraso: 10 });
+    assert.equal(todos.porCliente[1].cliente, "Lima");
+    assert.equal(atrasados.porCliente.length, 1);
+
+    const so = await criarConta({ papel: "membro", modulos: ["contas_pagar"] });
+    const f2 = falsos([{ texto: "ok" }]);
+    await conversarComAssistente(msg(so.chatId, "quem me deve?"), f2);
+    assert.ok(!f2.pedidos[0].tools.some((t) => t.name === "quem_me_deve"));
+  });
+
+  await teste("29. margem do projeto: recebido, pago, material do estoque, realizada e prevista; projeto inexistente vira pergunta", async () => {
+    const c = await criarConta();
+    await prisma.obra.update({ where: { id: c.obraId }, data: { orcamentoPrevisto: 8000 } });
+    const r1 = await lancar(c, { tipo: "receber", valor: 10_000, favorecido: "Cliente A" });
+    await lancar(c, { tipo: "receber", valor: 5_000, favorecido: "Cliente A", vencimento: diasDeHoje(20) });
+    const p1 = await lancar(c, { tipo: "pagar", valor: 4_000, favorecido: "Loja" });
+    await lancar(c, { tipo: "pagar", valor: 2_000, favorecido: "Loja", vencimento: diasDeHoje(10) });
+    await baixarConta(c.ctx, { contaId: r1.id, dataBaixa: hoje() });
+    await baixarConta(c.ctx, { contaId: p1.id, dataBaixa: hoje() });
+    // Material lançado à mão no estoque do projeto: 100 un × R$ 10 = R$ 1.000 de custo.
+    const produto = await prisma.produto.create({ data: { empresaId: c.empresaId, nome: "Tijolo", criadoEm: iso(), atualizadoEm: iso() } });
+    await prisma.movimentoEstoque.create({ data: { empresaId: c.empresaId, produtoId: produto.id, obraId: c.obraId, tipo: "entrada", quantidade: 100, valorUnitario: 10, origem: "manual", lancadoPor: "Teste", criadoEm: iso() } });
+
+    const f = falsos([{ ferramentas: [{ nome: "margem_projeto", args: { projeto: "barra" } }, { nome: "margem_projeto", args: {} }, { nome: "margem_projeto", args: { projeto: "Inexistente" } }] }, { texto: "ok" }]);
+    await conversarComAssistente(msg(c.chatId, "qual a margem da casa barra?"), f);
+    const [um, todos, erro] = f.resultados();
+    const d = dadosDe(um);
+    assert.equal(d.projeto, "Casa Barra");
+    assert.equal(d.recebido, 10_000);
+    assert.equal(d.aReceber, 5_000);
+    assert.equal(d.pago, 4_000);
+    assert.equal(d.aPagar, 2_000);
+    assert.equal(d.materialDoEstoque, 1_000);
+    assert.equal(d.custoRealizado, 5_000);
+    assert.equal(d.margemRealizada, 5_000);
+    assert.equal(d.margemPrevista, 8_000);
+    assert.equal(d.orcamentoUsadoPercentual, 62.5);
+    assert.equal(d.aviso, null);
+    assert.equal(dadosDe(todos).projetos[0].projeto, "Casa Barra");
+    assert.equal(erro.is_error, true);
+    assert.match(conteudo(erro), /Nenhum projeto/);
+  });
+
+  await teste("30. estoque: saldo por local e abaixo do mínimo; sem o módulo estoque a ferramenta não aparece", async () => {
+    const c = await criarConta();
+    const deposito = await prisma.obra.create({ data: { empresaId: c.empresaId, nome: "Depósito", cliente: "-", status: "em_andamento", dataInicio: "2026-11-01", ehDeposito: true, criadoEm: iso(), atualizadoEm: iso() } });
+    const cimento = await prisma.produto.create({ data: { empresaId: c.empresaId, nome: "Cimento CP-II", unidade: "saco", estoqueMinimo: 50, custoMedio: 32.5, criadoEm: iso(), atualizadoEm: iso() } });
+    const areia = await prisma.produto.create({ data: { empresaId: c.empresaId, nome: "Areia", unidade: "m³", estoqueMinimo: 2, criadoEm: iso(), atualizadoEm: iso() } });
+    await prisma.saldoEstoque.createMany({
+      data: [
+        { empresaId: c.empresaId, produtoId: cimento.id, obraId: c.obraId, quantidade: 20, atualizadoEm: iso() },
+        { empresaId: c.empresaId, produtoId: cimento.id, obraId: deposito.id, quantidade: 10, atualizadoEm: iso() },
+        { empresaId: c.empresaId, produtoId: areia.id, obraId: deposito.id, quantidade: 5, atualizadoEm: iso() },
+      ],
+    });
+    const f = falsos([{ ferramentas: [{ nome: "consultar_estoque", args: { busca: "cimento" } }, { nome: "consultar_estoque", args: { abaixo_do_minimo: true } }] }, { texto: "ok" }]);
+    await conversarComAssistente(msg(c.chatId, "quanto tenho de cimento?"), f);
+    const [busca, minimo] = f.resultados().map(dadosDe);
+    assert.equal(busca.produtos[0].saldoTotal, 30);
+    assert.equal(busca.produtos[0].abaixoDoMinimo, true);
+    assert.deepEqual(busca.produtos[0].porLocal.map((l: { local: string }) => l.local).sort(), ["Casa Barra", "Depósito"]);
+    assert.deepEqual(minimo.produtos.map((p: { produto: string }) => p.produto), ["Cimento CP-II"]);
+
+    const semEstoque = await criarConta({ papel: "membro", modulos: ["contas_pagar"] });
+    const f2 = falsos([{ texto: "ok" }]);
+    await conversarComAssistente(msg(semEstoque.chatId, "estoque de cimento"), f2);
+    assert.ok(!f2.pedidos[0].tools.some((t) => t.name === "consultar_estoque"));
+  });
+
+  await teste("31. boleto: valor e vencimento saem do código; SIM grava com a linha; o mesmo boleto de novo e dígito errado são recusados", async () => {
+    const c = await criarConta();
+    const vence = diasDeHoje(12);
+    const fator = 1000 + Math.round((Date.parse(`${vence}T00:00:00Z`) - Date.UTC(2025, 1, 22)) / 86_400_000);
+    const semDv = `3419${fator}${"0000025000"}1091234567890123456789012`;
+    const codigo = semDv.slice(0, 4) + modulo11Bancario(semDv) + semDv.slice(4);
+    const linha = (lerBoleto(codigo, hoje()) as BoletoLido).linhaDigitavel;
+    const pedir = (cod: string) => falsos([{ ferramentas: [{ nome: "lancar_conta", args: { tipo: "pagar", favorecido: "Casa do Construtor", descricao: "Material elétrico", codigo_boleto: cod } }] }, { texto: "ok" }]);
+
+    const f = pedir(linha);
+    await conversarComAssistente(msg(c.chatId, `lança esse boleto da Casa do Construtor ${linha}`), f);
+    const proposta = f.enviadas.at(-1)!;
+    assert.match(proposta, /R\$\s250,00/);
+    assert.match(proposta, new RegExp(`Vencimento: ${vence.slice(8, 10)}/${vence.slice(5, 7)}/${vence.slice(0, 4)}`));
+    assert.match(proposta, /Forma: Boleto/);
+    assert.equal(await conversarComAssistente(msg(c.chatId, "sim"), f), "executada");
+    const conta = await prisma.contaFinanceira.findFirstOrThrow({ where: { empresaId: c.empresaId } });
+    assert.equal(conta.valor, 250);
+    assert.equal(conta.dataVencimento, vence);
+    assert.equal(conta.formaPagamento, "boleto");
+    assert.match(conta.observacao ?? "", new RegExp(linha.replace(/\./g, "\\.")));
+
+    const f2 = pedir(codigo);
+    await conversarComAssistente(msg(c.chatId, `e esse ${codigo}`), f2);
+    assert.match(conteudo(f2.resultados()[0]), /já foi lançado/);
+    const trocado = linha.slice(0, -1) + ((Number(linha.at(-1)) + 1) % 10);
+    const f3 = pedir(trocado);
+    await conversarComAssistente(msg(c.chatId, `esse ${trocado}`), f3);
+    assert.match(conteudo(f3.resultados()[0]), /não confere/);
+    assert.equal(await prisma.contaFinanceira.count({ where: { empresaId: c.empresaId } }), 1);
+  });
+
+  await teste("32. resumo diário: liga pelo assistente; sai uma vez por dia depois das 8h; dia vazio não manda; desligar para", async () => {
+    const c = await criarConta();
+    const f = falsos([{ ferramentas: [{ nome: "resumo_diario", args: { ativo: true } }] }, { texto: "Ligado." }]);
+    await conversarComAssistente(msg(c.chatId, "quero um resumo todo dia"), f);
+    assert.equal((await prisma.vinculoWhatsapp.findUniqueOrThrow({ where: { usuarioId: c.usuarioId } })).resumoDiarioAtivo, true);
+    const vazia = await criarConta();
+    await prisma.vinculoWhatsapp.update({ where: { usuarioId: vazia.usuarioId }, data: { resumoDiarioAtivo: true } });
+
+    await lancar(c, { valor: 150, favorecido: "Vivo" });
+    await lancar(c, { tipo: "receber", valor: 800, favorecido: "Souza", vencimento: diasDeHoje(-3) });
+    await calendario.criar({ usuarioId: c.usuarioId, empresaId: c.empresaId }, { titulo: "Reunião na obra", categoria: "reuniao", data: hoje(), diaInteiro: false, horaInicio: "23:30", status: "agendado", participantesIds: [] });
+
+    const rodar = async (agora: Date) => {
+      const enviadas: { chatId: string; texto: string }[] = [];
+      const r = await processarResumosDiarios({ agora, apenasEmpresas: [c.empresaId, vazia.empresaId], enviar: async (chatId, texto) => void enviadas.push({ chatId, texto }) });
+      return { r, enviadas };
+    };
+    // 10:00 UTC = 7h em São Paulo: cedo demais.
+    assert.equal((await rodar(new Date(`${hoje()}T10:00:00Z`))).enviadas.length, 0);
+    const as9 = await rodar(new Date(`${hoje()}T12:00:00Z`));
+    assert.equal(as9.enviadas.length, 1);
+    assert.equal(as9.enviadas[0].chatId, c.chatId);
+    assert.match(as9.enviadas[0].texto, /A pagar hoje:\* R\$\s150,00 \(1 conta\)/);
+    assert.match(as9.enviadas[0].texto, /R\$\s800,00 a receber/);
+    assert.match(as9.enviadas[0].texto, /23:30 · Reunião na obra/);
+    assert.equal(as9.r.vazios, 1, "quem não tem nada no dia não recebe");
+    assert.equal((await rodar(new Date(`${hoje()}T13:00:00Z`))).enviadas.length, 0, "um por dia");
+
+    const f2 = falsos([{ ferramentas: [{ nome: "resumo_diario", args: { ativo: false } }] }, { texto: "Desligado." }]);
+    await conversarComAssistente(msg(c.chatId, "parar resumo diário"), f2);
+    const amanha = new Date(`${diasDeHoje(1)}T12:00:00Z`);
+    assert.equal((await rodar(amanha)).enviadas.length, 0);
+  });
 }
 
 async function limpar(): Promise<void> {
@@ -646,6 +802,9 @@ async function limpar(): Promise<void> {
     prisma.eventoProduto.deleteMany({ where: { OR: [{ empresaId: { in: ids } }, { chave: { contains: marca } }] } }),
     prisma.notificacao.deleteMany({ where: { empresaId: { in: ids } } }),
     prisma.compromisso.deleteMany({ where: { empresaId: { in: ids } } }),
+    prisma.movimentoEstoque.deleteMany({ where: { empresaId: { in: ids } } }),
+    prisma.saldoEstoque.deleteMany({ where: { empresaId: { in: ids } } }),
+    prisma.produto.deleteMany({ where: { empresaId: { in: ids } } }),
     prisma.rateioConta.deleteMany({ where: { contaFinanceira: { empresaId: { in: ids } } } }),
     prisma.contaFinanceira.deleteMany({ where: { empresaId: { in: ids } } }),
     prisma.obra.deleteMany({ where: { empresaId: { in: ids } } }),

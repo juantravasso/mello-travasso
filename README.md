@@ -609,6 +609,22 @@ Transcrição em `services/ai/transcricao.server.ts`, no formato que Groq e Open
 `https://api.groq.com/openai/v1`) e `TRANSCRICAO_MODELO` (padrão `whisper-large-v3-turbo`; na OpenAI,
 `gpt-4o-mini-transcribe`).
 
+**Gestão** (`assistente/gestao.server.ts`, só leitura, pelos mesmos cálculos das telas): `quem_me_deve` (contas a
+receber em aberto por cliente, atrasados primeiro), `margem_projeto` (recebido, a receber, pago, a pagar e material do
+estoque pelo `calcularResumoFinanceiro` do projeto; margem realizada e prevista em `margemDoProjeto`; é a conta dos
+lançamentos, sem impostos) e `consultar_estoque` (saldo por local e abaixo do mínimo). Movimentar estoque continua só
+pelo app.
+
+**Boleto** (`lib/boleto.ts`): `lancar_conta` aceita `codigo_boleto` (linha digitável de 47/48 dígitos ou código de
+barras de 44). O sistema confere todos os dígitos verificadores e tira valor e vencimento do próprio código (fator de
+vencimento com o recomeço em 1000 de 22/02/2025); a IA nunca redigita os números. A linha fica na observação da conta e
+o mesmo boleto não é lançado duas vezes. Emitir boleto de cobrança não está aqui (exigiria integração bancária).
+
+**Resumo diário** (`resumoDiario.server.ts`, texto em `lib/whatsapp/resumoDiario.ts`, sem IA): opcional e desligado por
+padrão (`VinculoWhatsapp.resumoDiarioAtivo`), ligado em Configurações ou pedindo ao assistente (`resumo_diario`; "parar
+resumo diário" desliga). Às 8h no fuso da empresa (na passada do cron de lembretes) manda o que vence hoje, os atrasos
+e a agenda, só do que a pessoa vê no app. Dia sem nada não gera mensagem; `resumoDiarioEnviadoEm` garante um por dia.
+
 **Configuração.** Usa a mesma `ANTHROPIC_API_KEY` da leitura de notas. Opcionais: `ASSISTENTE_MODELO` (padrão
 `claude-haiku-5-5`; avaliado com o script abaixo), `ASSISTENTE_ESFORCO` (`low` padrão, `medium`, `high`), `WHATSAPP_ASSISTENTE_DIA`.
 

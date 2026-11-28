@@ -1,0 +1,188 @@
+import "server-only";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { ACESSO, MODULOS_DE_GESTAO, temAlgumModulo } from "@/lib/auth/modulos";
+import { HORA_RESUMO_DIARIO } from "@/lib/whatsapp/resumoDiario";
+import { calcularResumoFinanceiro, margemDoProjeto } from "@/lib/resumoFinanceiro";
+import type { ContaFinanceira, Obra } from "@/types";
+import * as contas from "../contasCore.server";
+import { custosTransferidosPorProjeto } from "../depositoCore.server";
+import { definirResumoDiario } from "../whatsappCore.server";
+import { citar, ferramenta, PedidoIncompleto, type Ferramenta } from "./ferramentas.server";
+
+// Consultas de gestão pelo assistente: quem deve à empresa, margem dos projetos e estoque. Só leitura, pelas mesmas
+// regras e cálculos das telas (resumo do projeto = calcularResumoFinanceiro; material do Depósito = o mesmo custo
+// transferido que o painel usa).
+
+const LER_CONTAS = [...ACESSO.contasPagarLer, ...ACESSO.contasReceberLer] as const;
+const arred = (v: number) => Math.round(v * 100) / 100;
+const semAcento = (t: string) =>
+  t
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .trim();
+const diasEntre = (de: string, ate: string) => Math.round((Date.parse(`${ate}T12:00:00Z`) - Date.parse(`${de}T12:00:00Z`)) / 86_400_000);
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+const quemMeDeve = ferramenta({
+  nome: "quem_me_deve",
+  descricao:
+    "Quem deve dinheiro à empresa: contas a receber em aberto agrupadas por cliente, do maior atraso para o menor, com total, quanto já está atrasado e há quantos dias. " +
+    "Use para: quem me deve, quem está atrasado comigo, quanto tenho para receber de cada cliente. Para ver as contas de um cliente, use listar_contas com busca.",
+  entrada: z.object({ so_atrasados: z.boolean().default(false).describe("true: só quem já está atrasado") }).strict(),
+  modulos: ACESSO.contasReceberLer,
+  async executar(ctx, a) {
+    const abertas = await contas.listarContas(ctx.contas, { tipo: "receber", status: "em_aberto", limite: 500 });
+    const grupos = new Map<string, { total: number; atrasado: number; quantidade: number; maisAntiga: ContaFinanceira }>();
+    for (const c of abertas) {
+      const chave = semAcento(c.favorecidoOuCliente);
+      const g = grupos.get(chave) ?? { total: 0, atrasado: 0, quantidade: 0, maisAntiga: c };
+      g.total += c.valor;
+      g.quantidade++;
+      if (c.dataVencimento < ctx.hoje) g.atrasado += c.valor;
+      if (c.dataVencimento < g.maisAntiga.dataVencimento) g.maisAntiga = c;
+      grupos.set(chave, g);
+    }
+    const lista = [...grupos.values()]
+      .filter((g) => !a.so_atrasados || g.atrasado > 0)
+      .sort((x, y) => y.atrasado - x.atrasado || y.total - x.total);
+    const mostrados = lista.slice(0, 10);
+    return {
+      dados: {
+        clientes: lista.length,
+        totalAReceber: arred(lista.reduce((s, g) => s + g.total, 0)),
+        totalAtrasado: arred(lista.reduce((s, g) => s + g.atrasado, 0)),
+        maisDe500Contas: abertas.length >= 500,
+        mostrando: mostrados.length,
+        porCliente: mostrados.map((g) => ({
+          cliente: g.maisAntiga.favorecidoOuCliente.trim(),
+          total: arred(g.total),
+          atrasado: arred(g.atrasado),
+          contas: g.quantidade,
+          vencimentoMaisAntigo: g.maisAntiga.dataVencimento,
+          diasDeAtraso: g.maisAntiga.dataVencimento < ctx.hoje ? diasEntre(g.maisAntiga.dataVencimento, ctx.hoje) : 0,
+        })),
+      },
+      citadas: mostrados.map((g) => citar(g.maisAntiga)),
+    };
+  },
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+type ObraBasica = { id: string; nome: string; cliente: string; status: string; orcamentoPrevisto: number | null };
+
+async function resumoDoProjeto(ctx: Parameters<Ferramenta["executar"]>[0], obra: ObraBasica, materiais: Record<string, number> | null) {
+  const lista = await contas.listarContas(ctx.contas, { obraId: obra.id, limite: 500 });
+  const paraCalculo = { id: obra.id, orcamentoPrevisto: obra.orcamentoPrevisto ?? undefined } as Obra;
+  const r = calcularResumoFinanceiro(paraCalculo, lista, materiais?.[obra.id] ?? 0);
+  return {
+    projeto: obra.nome,
+    cliente: obra.cliente,
+    status: obra.status,
+    orcamento: obra.orcamentoPrevisto,
+    recebido: arred(r.totalRecebido),
+    aReceber: arred(r.totalAReceber),
+    pago: arred(r.totalPago),
+    aPagar: arred(r.totalEmAberto),
+    materialDoEstoque: materiais ? arred(r.totalMateriaisDoDeposito) : null,
+    ...margemDoProjeto(r),
+    maisDe500Contas: lista.length >= 500,
+  };
+}
+
+const margemProjeto = ferramenta({
+  nome: "margem_projeto",
+  descricao:
+    "Resultado financeiro de um projeto (obra): recebido, a receber, pago, a pagar, material tirado do estoque, margem realizada (recebido − custo já realizado), margem prevista (contando o que falta pagar e receber) e quanto do orçamento já foi usado. " +
+    "Sem projeto: os projetos em andamento, do pior para o melhor resultado. É a conta dos lançamentos no Elo, não contabilidade: impostos e custos não lançados não entram.",
+  entrada: z.object({ projeto: z.string().trim().min(2).max(120).optional().describe("Nome do projeto ou do cliente") }).strict(),
+  modulos: LER_CONTAS,
+  async executar(ctx, a) {
+    // Margem precisa dos dois lados; quem só vê um tipo de conta recebe o aviso junto.
+    const veTudo = temAlgumModulo(ctx.contas, ACESSO.contasPagarLer) && temAlgumModulo(ctx.contas, ACESSO.contasReceberLer);
+    const materiais = temAlgumModulo(ctx.contas, ACESSO.transferenciasLer) ? await custosTransferidosPorProjeto(ctx.contas.empresaId) : null;
+    const obras = await prisma.obra.findMany({
+      where: { empresaId: ctx.contas.empresaId, ehDeposito: false },
+      select: { id: true, nome: true, cliente: true, status: true, orcamentoPrevisto: true },
+      orderBy: { atualizadoEm: "desc" },
+      take: 300,
+    });
+    const aviso = veTudo ? null : "Este usuário não vê contas a pagar e a receber ao mesmo tempo: a margem fica incompleta. Diga isso.";
+    if (a.projeto) {
+      const n = semAcento(a.projeto);
+      const exatos = obras.filter((o) => semAcento(o.nome) === n);
+      const achados = exatos.length > 0 ? exatos : obras.filter((o) => semAcento(o.nome).includes(n) || semAcento(o.cliente).includes(n));
+      if (achados.length === 0) throw new PedidoIncompleto(`Nenhum projeto com "${a.projeto}". Projetos: ${obras.slice(0, 10).map((o) => o.nome).join("; ")}.`);
+      if (achados.length > 1) throw new PedidoIncompleto(`Mais de um projeto combina com "${a.projeto}". Pergunte qual: ${achados.slice(0, 10).map((o) => o.nome).join("; ")}.`);
+      return { dados: { ...(await resumoDoProjeto(ctx, achados[0], materiais)), aviso } };
+    }
+    const ativos = obras.filter((o) => o.status === "em_andamento").slice(0, 15);
+    if (ativos.length === 0) return { dados: { projetos: [], aviso: "Nenhum projeto em andamento." } };
+    const resumos = await Promise.all(ativos.map((o) => resumoDoProjeto(ctx, o, materiais)));
+    resumos.sort((x, y) => x.margemPrevista - y.margemPrevista);
+    return { dados: { emAndamento: obras.filter((o) => o.status === "em_andamento").length, mostrando: resumos.length, projetos: resumos, aviso } };
+  },
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+const consultarEstoque = ferramenta({
+  nome: "consultar_estoque",
+  descricao:
+    "Saldo de produtos no estoque: total e por local (Depósito e cada projeto), unidade, custo médio e estoque mínimo. Use para: quanto tenho de cimento, onde está o material, o que está acabando (abaixo_do_minimo). Só consulta.",
+  entrada: z
+    .object({
+      busca: z.string().trim().min(2).max(80).optional().describe("Parte do nome ou SKU do produto"),
+      abaixo_do_minimo: z.boolean().default(false).describe("true: só os produtos abaixo do estoque mínimo"),
+    })
+    .strict()
+    .refine((a) => a.busca || a.abaixo_do_minimo, "informe busca ou abaixo_do_minimo"),
+  modulos: ACESSO.estoque,
+  async executar(ctx, a) {
+    const empresaId = ctx.contas.empresaId;
+    const produtos = await prisma.produto.findMany({
+      where: {
+        empresaId,
+        ...(a.busca ? { OR: [{ nome: { contains: a.busca, mode: "insensitive" } }, { sku: { contains: a.busca, mode: "insensitive" } }] } : {}),
+        ...(a.abaixo_do_minimo ? { estoqueMinimo: { not: null } } : {}),
+      },
+      select: { id: true, nome: true, unidade: true, custoMedio: true, estoqueMinimo: true, saldos: { where: { quantidade: { not: 0 } }, select: { quantidade: true, obra: { select: { nome: true, ehDeposito: true } } } } },
+      orderBy: { nome: "asc" },
+      take: 300,
+    });
+    const linhas = produtos
+      .map((p) => {
+        const total = p.saldos.reduce((s, x) => s + x.quantidade, 0);
+        return {
+          produto: p.nome,
+          unidade: p.unidade,
+          saldoTotal: Math.round(total * 1000) / 1000,
+          estoqueMinimo: p.estoqueMinimo,
+          abaixoDoMinimo: p.estoqueMinimo !== null && total < p.estoqueMinimo,
+          custoMedio: p.custoMedio !== null ? arred(p.custoMedio) : null,
+          porLocal: p.saldos.map((s) => ({ local: s.obra.ehDeposito ? "Depósito" : s.obra.nome, quantidade: s.quantidade })),
+        };
+      })
+      .filter((l) => !a.abaixo_do_minimo || l.abaixoDoMinimo);
+    const mostrados = linhas.slice(0, 15);
+    return { dados: { encontrados: linhas.length, mostrando: mostrados.length, produtos: mostrados } };
+  },
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+const resumoDiario = ferramenta({
+  nome: "resumo_diario",
+  descricao: `Liga ou desliga o resumo do dia pelo WhatsApp (às ${HORA_RESUMO_DIARIO}h: o que vence hoje, atrasadas e agenda; dia sem nada não manda). Grava na hora: é preferência da própria pessoa. "parar resumo diário" desliga.`,
+  entrada: z.object({ ativo: z.boolean() }).strict(),
+  modulos: MODULOS_DE_GESTAO,
+  async executar(ctx, a) {
+    await definirResumoDiario(ctx.usuarioId, a.ativo);
+    return { dados: { resumoDiario: a.ativo ? "ligado" : "desligado", hora: `${HORA_RESUMO_DIARIO}:00` } };
+  },
+});
+
+export const FERRAMENTAS_DE_GESTAO: readonly Ferramenta[] = [quemMeDeve, margemProjeto, consultarEstoque, resumoDiario] as readonly Ferramenta[];

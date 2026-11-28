@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/Card";
 import {
   alternarAvisosWhatsapp,
   alternarLembretesWhatsapp,
+  alternarResumoDiarioWhatsapp,
   desvincularWhatsapp,
   iniciarVinculoWhatsapp,
   obterVinculoWhatsapp,
@@ -94,11 +95,24 @@ export function VinculoWhatsapp() {
     });
   }
 
+  function alternarResumo() {
+    if (!estado) return;
+    const proximo = !estado.resumoDiarioAtivo;
+    setEstado({ ...estado, resumoDiarioAtivo: proximo });
+    executar(async () => {
+      const r = await alternarResumoDiarioWhatsapp(proximo);
+      if (!r.ok) {
+        setEstado((e) => (e ? { ...e, resumoDiarioAtivo: !proximo } : e));
+        setErro(r.mensagem);
+      }
+    });
+  }
+
   function desvincular() {
     setErro(null);
     executar(async () => {
       const r = await desvincularWhatsapp();
-      if (r.ok) setEstado((e) => (e ? { ...e, vinculado: false, avisosAtivos: false, lembretesAtivos: false, numeroMascarado: null, aguardando: false } : e));
+      if (r.ok) setEstado((e) => (e ? { ...e, vinculado: false, avisosAtivos: false, lembretesAtivos: false, resumoDiarioAtivo: false, numeroMascarado: null, aguardando: false } : e));
       else setErro(r.mensagem);
     });
   }
@@ -122,6 +136,13 @@ export function VinculoWhatsapp() {
           <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-foreground">
             <input type="checkbox" checked={estado.lembretesAtivos} disabled={pendente} onChange={alternarLembretes} className="h-4 w-4 accent-[var(--color-primary)]" />
             Receber os lembretes do calendário por WhatsApp
+          </label>
+          <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm text-foreground">
+            <input type="checkbox" checked={estado.resumoDiarioAtivo} disabled={pendente} onChange={alternarResumo} className="mt-1 h-4 w-4 accent-[var(--color-primary)]" />
+            <span>
+              Resumo do dia às 8h
+              <span className="block text-muted">O que vence hoje, o que está atrasado e a agenda. Dia sem nada, sem mensagem.</span>
+            </span>
           </label>
           <div>
             <Button variante="outline" onClick={desvincular} disabled={pendente}>

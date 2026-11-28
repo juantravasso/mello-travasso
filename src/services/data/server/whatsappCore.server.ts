@@ -82,6 +82,7 @@ export interface EstadoVinculo {
   vinculado: boolean;
   avisosAtivos: boolean;
   lembretesAtivos: boolean;
+  resumoDiarioAtivo: boolean;
   /** Telefone mascarado para mostrar na tela; nulo quando o WhatsApp não informou o número (@lid). */
   numeroMascarado: string | null;
   /** Há um código gerado e ainda válido, aguardando a mensagem. */
@@ -102,6 +103,7 @@ export async function estadoDoVinculo(usuarioId: string): Promise<EstadoVinculo>
     vinculado,
     avisosAtivos: vinculado && v.avisosAtivos,
     lembretesAtivos: vinculado && v.lembretesAtivos,
+    resumoDiarioAtivo: vinculado && v.resumoDiarioAtivo,
     numeroMascarado: vinculado ? mascararNumero(v.numero) : null,
     aguardando: !vinculado && !!v?.codigoExpiraEm && v.codigoExpiraEm > new Date().toISOString(),
   };
@@ -114,6 +116,11 @@ export async function definirAvisos(usuarioId: string, ativos: boolean): Promise
 /** Lembretes do calendário também pelo WhatsApp (só vale com o número vinculado). */
 export async function definirLembretes(usuarioId: string, ativos: boolean): Promise<void> {
   await prisma.vinculoWhatsapp.updateMany({ where: { usuarioId, verificadoEm: { not: null } }, data: { lembretesAtivos: ativos, atualizadoEm: new Date().toISOString() } });
+}
+
+/** Resumo do dia pelo WhatsApp às 8h (só vale com o número vinculado). */
+export async function definirResumoDiario(usuarioId: string, ativo: boolean): Promise<void> {
+  await prisma.vinculoWhatsapp.updateMany({ where: { usuarioId, verificadoEm: { not: null } }, data: { resumoDiarioAtivo: ativo, atualizadoEm: new Date().toISOString() } });
 }
 
 /** A pessoa desfaz o próprio vínculo: some o número e o identificador do chat. */

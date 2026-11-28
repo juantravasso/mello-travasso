@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ContaFinanceira, Obra } from "@/types";
 import { progressoObras } from "./dashboardMetrics";
-import { calcularResumoFinanceiro } from "./resumoFinanceiro";
+import { calcularResumoFinanceiro, margemDoProjeto } from "./resumoFinanceiro";
 
 const obra = (id: string, orcamentoPrevisto?: number): Obra => ({
   id,
@@ -69,5 +69,23 @@ describe("progresso do projeto no dashboard", () => {
   it("o Depósito nunca aparece como projeto", () => {
     const dep = { ...obra("DEP"), ehDeposito: true };
     assert.equal(progressoObras([dep], []).length, 0);
+  });
+});
+
+describe("margem do projeto", () => {
+  it("realizada usa o recebido e o custo já pago (com material); prevista soma o que falta pagar e receber", () => {
+    const m = margemDoProjeto({ obraId: "o", totalPago: 30_000, totalMateriaisDoDeposito: 5_000, totalEmAberto: 10_000, totalRecebido: 40_000, totalAReceber: 20_000, orcamentoPrevisto: 50_000 });
+    assert.equal(m.custoRealizado, 35_000);
+    assert.equal(m.margemRealizada, 5_000);
+    assert.equal(m.margemPrevista, 15_000);
+    assert.equal(m.margemPrevistaPercentual, 25);
+    assert.equal(m.orcamentoUsadoPercentual, 70);
+  });
+
+  it("sem receita nem orçamento: percentuais nulos e margem negativa quando só há custo", () => {
+    const m = margemDoProjeto({ obraId: "o", totalPago: 1_234.5, totalMateriaisDoDeposito: 0, totalEmAberto: 0, totalRecebido: 0, totalAReceber: 0 });
+    assert.equal(m.margemRealizada, -1_234.5);
+    assert.equal(m.margemPrevistaPercentual, null);
+    assert.equal(m.orcamentoUsadoPercentual, null);
   });
 });

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ACESSO, temAlgumModulo, type ModuloChave } from "@/lib/auth/modulos";
 import { categoriasPagar, categoriasReceber, formasPagamento, rotulosCategoriaPagar, rotulosCategoriaReceber, rotulosFormaPagamento } from "@/lib/categorias";
+import { lerBoleto } from "@/lib/boleto";
 import { urlDoSite } from "@/lib/rede/site";
 import type { ContaFinanceira, TipoConta } from "@/types";
 import * as contas from "../contasCore.server";
@@ -91,6 +92,7 @@ const dadosLancamento = z
     categoria: z.string().max(100).optional(),
     formaPagamento: z.string().max(100).optional(),
     pagoEm: data.optional(),
+    observacao: z.string().max(500).optional(),
   })
   .strict();
 
@@ -99,11 +101,12 @@ const lancarConta = ferramenta({
   descricao:
     "PROPÕE lançar uma conta nova: a pagar (despesa, gasto, boleto) ou a receber (entrada, serviço prestado, venda). Não grava: o sistema mostra o resumo e o usuário confirma com SIM. " +
     "Antes de usar para algo que o usuário diz que já pagou, procure a conta existente com listar_contas (busca) e prefira dar_baixa. " +
-    "Precisa de valor e favorecido/cliente; para conta em aberto, também do vencimento (pergunte se faltar). Projeto: o nome que o usuário disser; se o sistema pedir, pergunte.",
+    "Precisa de valor e favorecido/cliente; para conta em aberto, também do vencimento (pergunte se faltar). Projeto: o nome que o usuário disser; se o sistema pedir, pergunte. " +
+    "Boleto: passe a linha digitável ou o código de barras em codigo_boleto, exatamente como o usuário mandou; valor e vencimento saem do código (não precisa informar).",
   entrada: z
     .object({
       tipo: z.enum(["pagar", "receber"]),
-      valor: z.number().positive().max(100_000_000).describe("Em reais, ex.: 150 ou 1234.56"),
+      valor: z.number().positive().max(100_000_000).optional().describe("Em reais, ex.: 150 ou 1234.56. Obrigatório, exceto com codigo_boleto que traga o valor."),
       favorecido: z.string().trim().min(1).max(200).describe("Quem recebe (a pagar) ou quem paga (a receber), ex.: Vivo, Cliente Silva"),
       descricao: z.string().trim().min(1).max(300).describe("Do que se trata, curto, ex.: Internet do escritório"),
       vencimento: data.optional().describe("aaaa-mm-dd. Obrigatório se ainda não foi pago/recebido."),
@@ -112,24 +115,45 @@ const lancarConta = ferramenta({
       projeto: z.string().trim().min(1).max(120).optional().describe("Nome do projeto/obra dito pelo usuário"),
       categoria: z.enum(CATEGORIAS).optional().describe(`A pagar: ${categoriasPagar.join(", ")}. A receber: ${categoriasReceber.join(", ")}.`),
       forma_pagamento: z.enum(FORMAS).optional(),
+      codigo_boleto: z.string().trim().min(44).max(80).optional().describe("Linha digitável ou código de barras do boleto, como o usuário mandou"),
     })
     .strict(),
   modulos: ESCREVER_CONTAS,
   async executar(ctx, a) {
     exigirEscrita(ctx, a.tipo);
+    let valor = a.valor;
+    let vencimentoDoBoleto: string | undefined;
+    let linhaBoleto: string | undefined;
+    if (a.codigo_boleto) {
+      const b = lerBoleto(a.codigo_boleto, ctx.hoje);
+      if (b === "digito") throw new PedidoIncompleto("O código do boleto não confere (algum número está errado). Peça ao usuário para copiar de novo a linha digitável.");
+      if (b === "formato") throw new PedidoIncompleto("Isso não é uma linha digitável nem um código de barras de boleto completo. Peça ao usuário para copiar de novo.");
+      linhaBoleto = b.linhaDigitavel;
+      vencimentoDoBoleto = b.vencimento ?? undefined;
+      // O valor do código vale mais que o digitado: é conferido pelos dígitos verificadores.
+      if (b.valor !== null) valor = b.valor;
+      else if (valor === undefined) throw new PedidoIncompleto("Esse boleto não traz o valor no código. Pergunte o valor ao usuário.");
+      const mesmo = await prisma.contaFinanceira.findFirst({
+        where: { empresaId: ctx.contas.empresaId, status: { not: "cancelada" }, observacao: { contains: b.linhaDigitavel } },
+        select: { favorecidoOuCliente: true, status: true },
+      });
+      if (mesmo) throw new PedidoIncompleto(`Esse boleto já foi lançado (${mesmo.favorecidoOuCliente}, ${mesmo.status === "baixada" ? "já pago" : "em aberto"}). Diga isso ao usuário; se ele quiser dar baixa, procure com listar_contas.`);
+    }
+    if (valor === undefined) throw new PedidoIncompleto("Falta o valor. Pergunte ao usuário.");
     if (a.categoria && !(a.tipo === "pagar" ? (categoriasPagar as string[]) : (categoriasReceber as string[])).includes(a.categoria)) {
       throw new PedidoIncompleto(`Categoria ${a.categoria} não vale para conta a ${a.tipo}. Use: ${(a.tipo === "pagar" ? categoriasPagar : categoriasReceber).join(", ")}.`);
     }
-    if (!a.ja_pago && !a.vencimento) throw new PedidoIncompleto("Falta a data de vencimento. Pergunte ao usuário.");
+    const vencimentoPedido = a.vencimento ?? vencimentoDoBoleto;
+    if (!a.ja_pago && !vencimentoPedido) throw new PedidoIncompleto("Falta a data de vencimento. Pergunte ao usuário.");
     const pagoEm = a.ja_pago ? (a.pago_em ?? ctx.hoje) : undefined;
     if (pagoEm && pagoEm > ctx.hoje) throw new PedidoIncompleto("A data do pagamento não pode ser no futuro. Confirme com o usuário.");
-    const vencimento = a.vencimento ?? pagoEm ?? ctx.hoje;
+    const vencimento = vencimentoPedido ?? pagoEm ?? ctx.hoje;
     const projeto = await resolverProjeto(ctx, a.projeto, a.tipo);
 
     // Duplicidade: mesmo tipo, valor e vencimento ainda valendo, e nome parecido (favorecido ou descrição). Não bloqueia
     // (pode ser legítimo), mas avisa no resumo.
     const mesmasDatas = await prisma.contaFinanceira.findMany({
-      where: { empresaId: ctx.contas.empresaId, tipo: a.tipo, valor: Math.round(a.valor * 100) / 100, dataVencimento: vencimento, status: { not: "cancelada" } },
+      where: { empresaId: ctx.contas.empresaId, tipo: a.tipo, valor: Math.round(valor * 100) / 100, dataVencimento: vencimento, status: { not: "cancelada" } },
       select: { favorecidoOuCliente: true, descricao: true },
       take: 20,
     });
@@ -137,15 +161,17 @@ const lancarConta = ferramenta({
     const doPedido = palavras(`${a.favorecido} ${a.descricao}`);
     const parecida = mesmasDatas.find((c) => [...palavras(`${c.favorecidoOuCliente} ${c.descricao}`)].some((p) => doPedido.has(p)));
 
+    const forma = a.forma_pagamento ?? (linhaBoleto ? "boleto" : undefined);
     const linhas = [
       `Vou lançar uma conta a ${a.tipo === "pagar" ? "pagar" : "receber"}:`,
       `• ${a.tipo === "pagar" ? "Favorecido" : "Cliente"}: ${a.favorecido}`,
       `• Descrição: ${a.descricao}`,
-      `• Valor: ${real(a.valor)}`,
+      `• Valor: ${real(valor)}`,
       `• Vencimento: ${dataBr(vencimento)}`,
       `• Projeto: ${projeto.nome}`,
       ...(a.categoria ? [`• Categoria: ${rotuloCategoria(a.categoria)}`] : []),
-      ...(a.forma_pagamento ? [`• Forma: ${(rotulosFormaPagamento as Record<string, string>)[a.forma_pagamento]}`] : []),
+      ...(forma ? [`• Forma: ${(rotulosFormaPagamento as Record<string, string>)[forma]}`] : []),
+      ...(linhaBoleto ? [`• Boleto: ${linhaBoleto}`] : []),
       `• Situação: ${pagoEm ? `já ${a.tipo === "pagar" ? "paga" : "recebida"} em ${dataBr(pagoEm)}` : "em aberto"}`,
       ...(parecida ? ["", `Atenção: já existe uma conta com o mesmo valor e vencimento (${parecida.favorecidoOuCliente} · ${parecida.descricao}). Confira se não é a mesma.`] : []),
       "",
@@ -153,14 +179,15 @@ const lancarConta = ferramenta({
     ];
     const dados: z.infer<typeof dadosLancamento> = {
       tipo: a.tipo,
-      valor: Math.round(a.valor * 100) / 100,
+      valor: Math.round(valor * 100) / 100,
       favorecido: a.favorecido,
       descricao: a.descricao,
       vencimento,
       obraId: projeto.id,
       categoria: a.categoria,
-      formaPagamento: a.forma_pagamento,
+      formaPagamento: forma,
       pagoEm,
+      observacao: linhaBoleto ? `Linha digitável: ${linhaBoleto}` : undefined,
     };
     return { proposta: { resumo: linhas.join("\n"), dados } };
   },
@@ -176,7 +203,7 @@ const lancarConta = ferramenta({
       descricao: d.descricao,
       categoria: d.categoria,
       formaPagamento: d.formaPagamento,
-      observacao: "Lançada pelo assistente do WhatsApp.",
+      observacao: ["Lançada pelo assistente do WhatsApp.", d.observacao].filter(Boolean).join("\n"),
       comprovanteUrl: "",
       origemNotaFiscal: false,
       precisaCompletarCadastro: false,

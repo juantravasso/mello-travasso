@@ -27,3 +27,32 @@ export function calcularResumoFinanceiro(obra: Obra, contas: ContaFinanceira[], 
     saldoOrcamento: obra.orcamentoPrevisto !== undefined ? obra.orcamentoPrevisto - totalPago - totalMateriaisDoDeposito : undefined,
   };
 }
+
+export interface MargemProjeto {
+  /** Custo já realizado: pago + material do estoque. */
+  custoRealizado: number;
+  /** Recebido − custo realizado. */
+  margemRealizada: number;
+  /** Receita prevista (recebido + a receber) − custo previsto (realizado + a pagar em aberto). */
+  margemPrevista: number;
+  /** Margem prevista sobre a receita prevista, em % (null sem receita). */
+  margemPrevistaPercentual: number | null;
+  /** Quanto do orçamento já foi gasto, em % (null sem orçamento). */
+  orcamentoUsadoPercentual: number | null;
+}
+
+const centavos = (v: number) => Math.round(v * 100) / 100;
+
+/** Margem do projeto a partir do resumo: o que entrou menos o que saiu (contas e material), realizado e previsto. */
+export function margemDoProjeto(r: ResumoFinanceiroObra): MargemProjeto {
+  const custoRealizado = r.totalPago + r.totalMateriaisDoDeposito;
+  const receitaPrevista = r.totalRecebido + r.totalAReceber;
+  const margemPrevista = receitaPrevista - (custoRealizado + r.totalEmAberto);
+  return {
+    custoRealizado: centavos(custoRealizado),
+    margemRealizada: centavos(r.totalRecebido - custoRealizado),
+    margemPrevista: centavos(margemPrevista),
+    margemPrevistaPercentual: receitaPrevista > 0 ? Math.round((margemPrevista / receitaPrevista) * 1000) / 10 : null,
+    orcamentoUsadoPercentual: r.orcamentoPrevisto ? Math.round((custoRealizado / r.orcamentoPrevisto) * 1000) / 10 : null,
+  };
+}

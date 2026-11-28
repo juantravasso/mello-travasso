@@ -1,7 +1,8 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { processarLembretes } from "@/services/data/server/lembretesWorker.server";
+import { processarResumosDiarios } from "@/services/data/server/resumoDiario.server";
 
-// Processa os lembretes do calendário que já venceram. Quem chama é um agendador externo (GitHub Actions a cada
+// Processa os lembretes do calendário que já venceram (e manda o resumo diário do WhatsApp a quem ligou). Quem chama é um agendador externo (GitHub Actions a cada
 // 5 minutos, ver .github/workflows/lembretes.yml; também serve o Vercel Cron do plano Pro). Não depende de
 // ninguém estar com o site aberto, e é seguro chamar várias vezes ou em paralelo: o processamento é idempotente.
 //
@@ -30,7 +31,12 @@ async function tratar(request: Request): Promise<Response> {
   }
   try {
     const resultado = await processarLembretes();
-    return Response.json({ ok: true, ...resultado }, { headers: { "Cache-Control": "no-store" } });
+    // O resumo diário do WhatsApp vai na mesma passada; uma falha nele não derruba os lembretes.
+    const resumoDiario = await processarResumosDiarios().catch((erro) => {
+      console.error("[cron/lembretes] resumo diário falhou:", erro instanceof Error ? erro.name : "erro");
+      return null;
+    });
+    return Response.json({ ok: true, ...resultado, resumoDiario }, { headers: { "Cache-Control": "no-store" } });
   } catch (erro) {
     console.error("[cron/lembretes] falha:", erro instanceof Error ? erro.name : "erro");
     return Response.json({ ok: false, erro: "Falha ao processar." }, { status: 500, headers: { "Cache-Control": "no-store" } });

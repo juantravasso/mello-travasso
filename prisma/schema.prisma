@@ -497,21 +497,25 @@ model Usuario {
 /// (o Elo nunca escreve primeiro). Só o sha256 do código fica no banco. `chatId` é o identificador que o WhatsApp
 /// entrega (pode ser `...@c.us` ou `...@lid`); `numero` só é guardado quando o WhatsApp informa o telefone de verdade.
 model VinculoWhatsapp {
-  id               String  @id @default(uuid())
-  usuarioId        String  @unique
-  usuario          Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
-  codigoHash       String? @unique
-  codigoExpiraEm   String?
-  chatId           String? @unique
-  numero           String?
-  verificadoEm     String?
+  id                    String  @id @default(uuid())
+  usuarioId             String  @unique
+  usuario               Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  codigoHash            String? @unique
+  codigoExpiraEm        String?
+  chatId                String? @unique
+  numero                String?
+  verificadoEm          String?
   /// Avisos da conta (fim do teste, cobrança, perfil). Ligado ao vincular; a pessoa desliga quando quiser.
-  avisosAtivos     Boolean @default(true)
+  avisosAtivos          Boolean @default(true)
   /// Lembretes do calendário também pelo WhatsApp. Ligado ao vincular; a pessoa desliga quando quiser.
-  lembretesAtivos  Boolean @default(true)
-  ultimaMensagemEm String?
-  criadoEm         String
-  atualizadoEm     String
+  lembretesAtivos       Boolean @default(true)
+  /// Resumo do dia (vencimentos, atrasos e agenda) às 8h. Desligado até a pessoa pedir: é mensagem que ela não pediu na hora.
+  resumoDiarioAtivo     Boolean @default(false)
+  /// aaaa-mm-dd (fuso da empresa) do último resumo enviado: garante um por dia, mesmo com o agendador rodando em paralelo.
+  resumoDiarioEnviadoEm String?
+  ultimaMensagemEm      String?
+  criadoEm              String
+  atualizadoEm          String
 }
 
 /// Pergunta em aberto no WhatsApp: um comprovante (Pix, transferência) espera a pessoa dizer do que se trata e para qual

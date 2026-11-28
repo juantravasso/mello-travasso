@@ -120,7 +120,9 @@ export async function POST(request: Request): Promise<NextResponse<ResultadoExtr
   }
 
   const provedor = obterProvedorExtracaoIA();
+  // O consumo de tokens é interno (medição de custo); não vai para o navegador.
   const resultado = await provedor.extrair(corpo);
+  delete resultado.uso;
 
   return NextResponse.json(resultado, { status: resultado.sucesso ? 200 : 502 });
 }

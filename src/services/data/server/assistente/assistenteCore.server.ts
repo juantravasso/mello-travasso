@@ -392,3 +392,20 @@ export async function limparMemoriasVencidas(agora: Date = new Date()): Promise<
   const r = await prisma.conversaWhatsapp.deleteMany({ where: { atualizadoEm: { lt: corte }, OR: [{ humanoAte: null }, { humanoAte: { lt: agora.toISOString() } }] } });
   return r.count;
 }
+
+/** Quanto tempo a auditoria do assistente guarda o conteúdo do pedido (início da mensagem, argumentos e detalhe). */
+export const AUDITORIA_CONTEUDO_DIAS = 180;
+
+/**
+ * Retenção da auditoria: depois de 180 dias a linha continua (quem, quando, qual ferramenta, status e o registro criado),
+ * mas o que a pessoa escreveu sai: início da mensagem, argumentos (nomes, valores, linha de boleto), detalhe e o id da
+ * mensagem. Guarda a prova de quem fez o quê sem guardar a conversa para sempre (LGPD: necessidade).
+ */
+export async function anonimizarAuditoriaAntiga(agora: Date = new Date()): Promise<number> {
+  const corte = new Date(agora.getTime() - AUDITORIA_CONTEUDO_DIAS * 86_400_000).toISOString();
+  const r = await prisma.acaoAssistente.updateMany({
+    where: { criadoEm: { lt: corte }, OR: [{ resumoPedido: { not: "" } }, { detalhe: { not: null } }, { mensagemId: { not: null } }] },
+    data: { resumoPedido: "", argumentos: {}, detalhe: null, mensagemId: null },
+  });
+  return r.count;
+}

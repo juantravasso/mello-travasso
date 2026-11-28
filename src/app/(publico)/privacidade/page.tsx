@@ -45,6 +45,11 @@ export default function PrivacidadePage() {
             os comprovantes e documentos que você enviar.
           </li>
           <li>
+            <strong>WhatsApp, se você vincular o seu número:</strong> o número, as mensagens, fotos e áudios que você
+            mandar ao assistente do Elo e as respostas dele. O assistente só age dentro do que o seu usuário pode fazer
+            na plataforma, e o que mexe em dinheiro só é gravado depois do seu SIM.
+          </li>
+          <li>
             <strong>Perfil público:</strong> o que você escolher publicar: nome do perfil, descrição, profissões, cidade,
             estado, áreas de atendimento, fotos, portfólio, Instagram, site e, só se você marcar, telefone e WhatsApp.
           </li>
@@ -107,8 +112,17 @@ export default function PrivacidadePage() {
             <strong>Vercel</strong> (hospedagem da aplicação) e <strong>Neon</strong> (banco de dados);
           </li>
           <li>
-            <strong>Anthropic</strong> (leitura de comprovantes por inteligência artificial): recebe a imagem do
-            comprovante que você enviar para leitura;
+            <strong>Anthropic</strong> (inteligência artificial): recebe a imagem do comprovante que você enviar para
+            leitura e, se você usar o assistente do WhatsApp, as suas mensagens e os dados da gestão necessários para
+            responder (por exemplo, as contas que você perguntou);
+          </li>
+          <li>
+            <strong>Groq</strong> (transcrição de áudio): recebe os áudios que você mandar ao assistente do WhatsApp, só
+            para transformá-los em texto;
+          </li>
+          <li>
+            o serviço que conecta o número do Elo ao <strong>WhatsApp</strong>, e o próprio WhatsApp (Meta): transportam
+            as mensagens entre você e o assistente;
           </li>
           <li>
             <strong>Mercado Pago</strong> (cobrança e assinatura);
@@ -143,6 +157,11 @@ export default function PrivacidadePage() {
             <strong>Depois do cancelamento:</strong> a conta fica em somente leitura e podemos guardar os dados por até{" "}
             {POLITICA.mesesRetencao} meses depois do fim do período pago, para você poder voltar. Depois disso, os dados
             de gestão podem ser apagados.
+          </li>
+          <li>
+            <strong>Assistente do WhatsApp:</strong> a memória da conversa é apagada depois de 24 horas sem mensagens; os
+            áudios não são guardados, só o texto transcrito; o registro de cada ação do assistente perde o conteúdo do
+            seu pedido depois de 180 dias, e fica só quem fez, quando e o quê, como prova da operação.
           </li>
           <li>
             <strong>Exclusão a pedido:</strong> se você pedir, apagamos em até {POLITICA.diasAtendimento} dias.

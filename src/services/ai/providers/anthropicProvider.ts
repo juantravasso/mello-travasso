@@ -132,23 +132,24 @@ export class AnthropicVisionProvider implements ProvedorExtracaoIA {
         ],
       });
 
+      const uso = { entrada: resposta.usage.input_tokens, saida: resposta.usage.output_tokens };
       const blocoFerramenta = resposta.content.find(
         (bloco): bloco is Anthropic.ToolUseBlock => bloco.type === "tool_use",
       );
 
       if (!blocoFerramenta) {
-        return { sucesso: false, erro: "A IA não retornou dados estruturados." };
+        return { sucesso: false, erro: "A IA não retornou dados estruturados.", uso };
       }
 
       const validado = dadosExtraidosComprovanteSchema.safeParse(blocoFerramenta.input);
 
       if (!validado.success) {
-        return { sucesso: false, erro: "A IA retornou dados em um formato inesperado." };
+        return { sucesso: false, erro: "A IA retornou dados em um formato inesperado.", uso };
       }
 
       const dados: DadosExtraidosComprovante = validado.data;
 
-      return { sucesso: true, dados };
+      return { sucesso: true, dados, uso };
     } catch (erro) {
       const mensagem = erro instanceof Error ? erro.message : "Erro desconhecido ao chamar a IA.";
       return { sucesso: false, erro: mensagem };

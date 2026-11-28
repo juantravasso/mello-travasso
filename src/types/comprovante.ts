@@ -40,6 +40,8 @@ export interface ResultadoExtracao {
   sucesso: boolean;
   dados?: DadosExtraidosComprovante;
   erro?: string;
+  /** Tokens da chamada (só o provedor real informa): usado para medir custo. */
+  uso?: { entrada: number; saida: number };
 }
 
 /**

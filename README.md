@@ -591,7 +591,9 @@ conversa; ASSISTENTE devolve antes. Na uazapi, um atendente respondendo pelo pr�
 
 **Auditoria e memória.** Cada ferramenta pedida vira uma linha em `AcaoAssistente` (quem, mensagem de origem, início do
 pedido, argumentos, status, detalhe). A memória da conversa (`ConversaWhatsapp`) guarda as últimas 20 mensagens e as
-referências das contas citadas, e é apagada pelo cron depois de 24 h sem conversa.
+referências das contas citadas, e é apagada pelo cron depois de 24 h sem conversa. Depois de 180 dias a auditoria perde o
+conteúdo (`anonimizarAuditoriaAntiga`, no cron do ciclo de vida): início do pedido, argumentos, detalhe e id da mensagem
+saem; quem, quando, ferramenta, status e registro ficam.
 
 **Lembretes e agenda** (`assistente/calendario.server.ts`, pelo mesmo `calendarioCore` do app): `criar_lembrete`
 ("me lembra amanhã às 9h de pagar a internet" vira um compromisso com só o aviso na hora; "reunião sexta às 15h" vira

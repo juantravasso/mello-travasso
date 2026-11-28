@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { limparMemoriasVencidas } from "@/services/data/server/assistente/assistenteCore.server";
+import { anonimizarAuditoriaAntiga, limparMemoriasVencidas } from "@/services/data/server/assistente/assistenteCore.server";
 import { processarCicloDeVida } from "@/services/data/server/cicloDeVidaCore.server";
 import { enviarAvisosWhatsapp, type ResultadoAvisosWhatsapp } from "@/services/data/server/whatsappAvisosCore.server";
 
@@ -44,7 +44,12 @@ async function tratar(request: Request): Promise<Response> {
       console.error("[cron/ciclo-de-vida] limpeza da memória do assistente falhou");
       return null;
     });
-    return Response.json({ ok: true, ...resultado, whatsapp, memoriasApagadas }, { headers: { "Cache-Control": "no-store" } });
+    // Auditoria do assistente: o conteúdo do pedido sai depois de 180 dias; a linha fica.
+    const auditoriasAnonimizadas = await anonimizarAuditoriaAntiga().catch(() => {
+      console.error("[cron/ciclo-de-vida] anonimização da auditoria do assistente falhou");
+      return null;
+    });
+    return Response.json({ ok: true, ...resultado, whatsapp, memoriasApagadas, auditoriasAnonimizadas }, { headers: { "Cache-Control": "no-store" } });
   } catch (erro) {
     console.error("[cron/ciclo-de-vida] falha:", erro instanceof Error ? erro.name : "erro");
     return Response.json({ ok: false, erro: "Falha ao processar." }, { status: 500, headers: { "Cache-Control": "no-store" } });

@@ -4,7 +4,7 @@ import { PrismaClient } from "@prisma/client";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { MensagemRecebida } from "../src/lib/whatsapp/vinculo";
 import type { ModeloAssistente, PedidoAoModelo } from "../src/services/ai/assistente.server";
-import { atendenteRespondeu, conversarComAssistente, limparMemoriasVencidas } from "../src/services/data/server/assistente/assistenteCore.server";
+import { anonimizarAuditoriaAntiga, atendenteRespondeu, conversarComAssistente, limparMemoriasVencidas } from "../src/services/data/server/assistente/assistenteCore.server";
 import { baixarConta, criarConta as criarContaFinanceira, type ContextoContas } from "../src/services/data/server/contasCore.server";
 import { processarResumosDiarios } from "../src/services/data/server/resumoDiario.server";
 import { lerBoleto, modulo11Bancario, type BoletoLido } from "../src/lib/boleto";
@@ -314,6 +314,20 @@ async function main(): Promise<void> {
     await limparMemoriasVencidas(amanha);
     assert.equal(await prisma.conversaWhatsapp.count({ where: { usuarioId: parada.usuarioId } }), 0);
     assert.equal(await prisma.conversaWhatsapp.count({ where: { usuarioId: humano.usuarioId } }), 1);
+  });
+
+  await teste("12b. auditoria com mais de 180 dias perde o conteúdo do pedido, mas a linha fica; a recente fica inteira", async () => {
+    const c = await criarConta();
+    const base = { empresaId: c.empresaId, usuarioId: c.usuarioId, ferramenta: "lancar_conta", status: "confirmada", registroId: "r1" };
+    const velha = await prisma.acaoAssistente.create({ data: { ...base, mensagemId: "m-velha", resumoPedido: "Paguei o Souza", argumentos: { favorecido: "Souza" }, detalhe: "ok", criadoEm: "2026-01-01T12:00:00.000Z" } });
+    const nova = await prisma.acaoAssistente.create({ data: { ...base, mensagemId: "m-nova", resumoPedido: "Paguei a Vivo", argumentos: { favorecido: "Vivo" }, detalhe: "ok", criadoEm: "2026-11-01T12:00:00.000Z" } });
+    const agora = new Date("2026-11-28T12:00:00Z");
+    assert.ok((await anonimizarAuditoriaAntiga(agora)) >= 1);
+    const v = await prisma.acaoAssistente.findUniqueOrThrow({ where: { id: velha.id } });
+    assert.deepEqual([v.resumoPedido, v.argumentos, v.detalhe, v.mensagemId], ["", {}, null, null]);
+    assert.deepEqual([v.ferramenta, v.status, v.registroId, v.usuarioId], ["lancar_conta", "confirmada", "r1", c.usuarioId]);
+    const n = await prisma.acaoAssistente.findUniqueOrThrow({ where: { id: nova.id } });
+    assert.equal(n.resumoPedido, "Paguei a Vivo");
   });
   // ---------------- Etapa 3: escrita com confirmação ----------------
   const LANCAR = (extra: Record<string, unknown> = {}) => ({ nome: "lancar_conta", args: { tipo: "pagar", valor: 150, favorecido: "Vivo Fibra", descricao: "Internet do escritório", vencimento: "2026-12-10", ...extra } });

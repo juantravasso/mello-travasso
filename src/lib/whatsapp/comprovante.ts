@@ -1,6 +1,8 @@
 // Comprovante (Pix, transferência) pelo WhatsApp: o sistema pergunta do que se trata e, se houver mais de um, para qual
 // projeto vai; com as respostas, lança a conta a pagar. Puro e testável: opções, leitura da resposta e textos.
 
+import { FORNECEDOR_NAO_LIDO } from "./compraPorFoto";
+
 export const VALIDADE_PENDENCIA_HORAS = 24;
 export const MAX_PROJETOS_NA_LISTA = 9;
 
@@ -18,6 +20,20 @@ export const OPCOES_CATEGORIA: readonly OpcaoCategoria[] = [
   { rotulo: "Outro gasto", categoria: "outros_custos_despesas" },
 ];
 
+/** Conta a pagar em aberto que o comprovante talvez esteja pagando. */
+export interface ContaCandidata {
+  id: string;
+  favorecido: string;
+  descricao: string;
+  valor: number;
+  /** AAAA-MM-DD */
+  vencimento: string;
+}
+
+export const MAX_CANDIDATAS_BAIXA = 3;
+/** Sem o favorecido batendo, a conta só entra se vencer perto da data do comprovante. */
+const JANELA_SEM_NOME_DIAS = 10;
+
 export interface DadosComprovante {
   valor: number;
   /** AAAA-MM-DD */
@@ -27,6 +43,38 @@ export interface DadosComprovante {
   categoria?: string;
   rotuloCategoria?: string;
   projetos?: { id: string; nome: string }[];
+  /** Contas em aberto de mesmo valor, oferecidas para dar baixa antes de lançar uma nova. */
+  candidatas?: ContaCandidata[];
+}
+
+const semAcento = (t: string) =>
+  t
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+const palavras = (t: string) => semAcento(t).split(/[^a-z0-9]+/).filter((p) => p.length >= 4);
+const diasEntre = (de: string, ate: string) => Math.abs(Math.round((Date.parse(`${ate}T12:00:00Z`) - Date.parse(`${de}T12:00:00Z`)) / 86_400_000));
+
+/** O nome do comprovante e o da conta têm alguma palavra de 4+ letras em comum ("Imobiliária Lar" × "LAR IMOVEIS LTDA"). */
+export function mesmoFavorecido(a: string, b: string): boolean {
+  if (a.trim() === FORNECEDOR_NAO_LIDO || b.trim() === FORNECEDOR_NAO_LIDO) return false;
+  const pa = new Set(palavras(a));
+  return palavras(b).some((p) => pa.has(p));
+}
+
+/**
+ * Entre as contas a pagar em aberto (já filtradas pelo MESMO valor do comprovante), as que ele provavelmente paga:
+ * favorecido parecido, ou vencimento a até 10 dias da data do comprovante. Primeiro as de nome parecido, depois as de
+ * vencimento mais perto. Nunca baixa sozinho: o resultado vira uma pergunta.
+ */
+export function candidatasDeBaixa(contas: readonly ContaCandidata[], d: Pick<DadosComprovante, "valor" | "data" | "favorecido">): ContaCandidata[] {
+  return contas
+    .filter((c) => Math.abs(c.valor - d.valor) < 0.005)
+    .map((c) => ({ c, nome: mesmoFavorecido(c.favorecido, d.favorecido), dias: diasEntre(c.vencimento, d.data) }))
+    .filter((x) => x.nome || x.dias <= JANELA_SEM_NOME_DIAS)
+    .sort((x, y) => Number(y.nome) - Number(x.nome) || x.dias - y.dias)
+    .slice(0, MAX_CANDIDATAS_BAIXA)
+    .map((x) => x.c);
 }
 
 /** "2", "2.", " opção 2 ", "2)" → 2. Fora de 1..max, ou qualquer outra coisa, devolve null. */
@@ -60,6 +108,25 @@ export function textoPerguntaCategoria(d: DadosComprovante): string {
   ].join("\n");
 }
 
+export function textoPerguntaBaixa(d: DadosComprovante, candidatas: readonly ContaCandidata[]): string {
+  return [
+    `Recebi um comprovante de ${real(d.valor)} para ${d.favorecido}, de ${dataBr(d.data)}.`,
+    candidatas.length === 1 ? "Ele parece pagar esta conta que está em aberto:" : "Ele parece pagar uma destas contas que estão em aberto:",
+    "",
+    lista([...candidatas.map((c) => `${c.descricao} · ${c.favorecido} · vence ${dataBr(c.vencimento)}`), "Nenhuma: lançar como um gasto novo"]),
+    "",
+    "Responda só com o número, ou CANCELAR.",
+  ].join("\n");
+}
+
+export function textoBaixaFeita(d: DadosComprovante & { conta: ContaCandidata; link: string }): string {
+  return [
+    `Dei baixa em ${d.conta.descricao} (${d.conta.favorecido}, ${real(d.valor)}), paga em ${dataBr(d.data)}.`,
+    "O comprovante ficou anexado à conta.",
+    `Ver ou corrigir: ${d.link}`,
+  ].join("\n");
+}
+
 export function textoPerguntaProjeto(projetos: readonly { nome: string }[]): string {
   return ["Para qual projeto?", "", lista(projetos.map((p) => p.nome)), "", "Responda só com o número, ou CANCELAR."].join("\n");
 }
@@ -81,6 +148,7 @@ export const TEXTOS_COMPROVANTE = {
   semProjeto: "Para lançar um comprovante é preciso ter um projeto cadastrado. Cadastre no app e envie o comprovante de novo.",
   semValor: "Não consegui ler o valor deste comprovante. Tente uma foto mais nítida ou lance pelo app.",
   expirado: "Essa pergunta expirou. Envie o comprovante de novo.",
+  contaIndisponivel: "Essa conta já não está em aberto (alguém deu baixa ou cancelou). Nada foi alterado. Se precisar, envie o comprovante de novo.",
 } as const;
 
 /** Descrição da conta: o que a IA leu, ou "Rótulo · favorecido". */

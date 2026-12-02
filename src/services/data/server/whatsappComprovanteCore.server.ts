@@ -3,23 +3,29 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { urlDoSite } from "@/lib/rede/site";
 import { RESPOSTAS_FOTO } from "@/lib/whatsapp/compraPorFoto";
+import { ACESSO, temAlgumModulo } from "@/lib/auth/modulos";
 import {
+  candidatasDeBaixa,
   descricaoDaConta,
   ehCancelar,
   lerEscolha,
   MAX_PROJETOS_NA_LISTA,
   OPCOES_CATEGORIA,
   TEXTOS_COMPROVANTE,
+  textoBaixaFeita,
   textoContaLancada,
   textoEscolhaInvalida,
+  textoPerguntaBaixa,
   textoPerguntaCategoria,
   textoPerguntaProjeto,
   VALIDADE_PENDENCIA_HORAS,
+  type ContaCandidata,
   type DadosComprovante,
 } from "@/lib/whatsapp/comprovante";
 import { ehNao, ehSim } from "@/lib/whatsapp/assistente";
 import type { MensagemRecebida } from "@/lib/whatsapp/vinculo";
 import { registrarCaptura } from "./capturaCore.server";
+import { baixarConta } from "./contasCore.server";
 import { registrarEvento } from "./eventosCore.server";
 import { autorizarChat, type AutorWhatsapp } from "./whatsappAutor.server";
 
@@ -29,7 +35,7 @@ import { autorizarChat, type AutorWhatsapp } from "./whatsappAutor.server";
 
 type Responder = (texto: string) => Promise<unknown>;
 
-export type DesfechoPendencia = "sem_pendencia" | "ignorada" | "cancelado" | "pergunta" | "invalida" | "expirado" | "lancado" | "negado" | "sem_projeto" | "falha";
+export type DesfechoPendencia = "baixado" | "sem_pendencia" | "ignorada" | "cancelado" | "pergunta" | "invalida" | "expirado" | "lancado" | "negado" | "sem_projeto" | "falha";
 
 function lerDados(json: Prisma.JsonValue): DadosComprovante {
   return json as unknown as DadosComprovante;
@@ -40,13 +46,50 @@ export async function iniciarComprovante(autor: AutorWhatsapp, dados: DadosCompr
   if (!(dados.valor > 0)) return null;
   const iso = agora.toISOString();
   const expiraEm = new Date(agora.getTime() + VALIDADE_PENDENCIA_HORAS * 3_600_000).toISOString();
-  const valor = { etapa: "categoria", dados: dados as unknown as Prisma.InputJsonValue, fotoDataUrl, expiraEm, atualizadoEm: iso };
+  // Antes de lançar um gasto novo, vê se o comprovante paga uma conta que já está em aberto (evita conta duplicada).
+  const candidatas = await buscarCandidatasDeBaixa(autor, dados);
+  const etapa = candidatas.length > 0 ? "baixa" : "categoria";
+  const guardado = candidatas.length > 0 ? { ...dados, candidatas } : dados;
+  const valor = { etapa, dados: guardado as unknown as Prisma.InputJsonValue, fotoDataUrl, expiraEm, atualizadoEm: iso };
   await prisma.pendenciaWhatsapp.upsert({
     where: { usuarioId: autor.usuarioId },
     create: { usuarioId: autor.usuarioId, empresaId: autor.empresaId, criadoEm: iso, ...valor },
     update: { empresaId: autor.empresaId, ...valor },
   });
-  return textoPerguntaCategoria(dados);
+  return candidatas.length > 0 ? textoPerguntaBaixa(dados, candidatas) : textoPerguntaCategoria(dados);
+}
+
+/** Contas a pagar em aberto, do mesmo valor do comprovante, que a pessoa pode baixar (quem não escreve em contas a pagar não vê a opção). */
+async function buscarCandidatasDeBaixa(autor: AutorWhatsapp, dados: DadosComprovante): Promise<ContaCandidata[]> {
+  if (!temAlgumModulo(autor.pessoa, ACESSO.contasPagarEscrever)) return [];
+  const registros = await prisma.contaFinanceira.findMany({
+    where: { empresaId: autor.empresaId, tipo: "pagar", status: "em_aberto", valor: { gte: dados.valor - 0.005, lte: dados.valor + 0.005 } },
+    select: { id: true, favorecidoOuCliente: true, descricao: true, valor: true, dataVencimento: true },
+    orderBy: { dataVencimento: "asc" },
+    take: 30,
+  });
+  return candidatasDeBaixa(
+    registros.map((r) => ({ id: r.id, favorecido: r.favorecidoOuCliente, descricao: r.descricao, valor: r.valor, vencimento: r.dataVencimento })),
+    dados,
+  );
+}
+
+async function darBaixa(autor: AutorWhatsapp, pendenciaId: string, dados: DadosComprovante, fotoDataUrl: string, conta: ContaCandidata, responder: Responder): Promise<DesfechoPendencia> {
+  // Consome a pendência ANTES de baixar: duas respostas iguais ao mesmo tempo baixam uma vez só.
+  const consumida = await prisma.pendenciaWhatsapp.deleteMany({ where: { id: pendenciaId } });
+  if (consumida.count === 0) return "sem_pendencia";
+  // A conta precisa continuar em aberto e da empresa (alguém pode ter baixado ou cancelado no meio da conversa).
+  const aindaAberta = await prisma.contaFinanceira.findFirst({ where: { id: conta.id, empresaId: autor.empresaId, tipo: "pagar", status: "em_aberto" }, select: { id: true } });
+  if (!aindaAberta) {
+    await responder(TEXTOS_COMPROVANTE.contaIndisponivel);
+    return "expirado";
+  }
+  await baixarConta({ ...autor.pessoa, empresaId: autor.empresaId, nome: autor.nome }, { contaId: conta.id, dataBaixa: dados.data });
+  // O comprovante vai junto, sem trocar um que a conta já tenha.
+  await prisma.contaFinanceira.updateMany({ where: { id: conta.id, empresaId: autor.empresaId, comprovanteUrl: "" }, data: { comprovanteUrl: fotoDataUrl } });
+  await registrarEvento(prisma, { tipo: "whatsapp_comprovante_baixa", empresaId: autor.empresaId, usuarioId: autor.usuarioId, chave: `whatsapp_comprovante_baixa:${conta.id}` });
+  await responder(textoBaixaFeita({ ...dados, conta, link: `${urlDoSite()}/contas-a-pagar/${conta.id}` }));
+  return "baixado";
 }
 
 async function projetosAtivos(empresaId: string) {
@@ -98,7 +141,8 @@ export async function responderPendencia(mensagem: MensagemRecebida, enviar: (ch
   if (!pendencia) return "sem_pendencia";
 
   const dados = lerDados(pendencia.dados);
-  const max = pendencia.etapa === "projeto" ? (dados.projetos?.length ?? 0) : OPCOES_CATEGORIA.length;
+  // Na etapa "baixa" as opções são as contas candidatas mais "nenhuma: lançar como gasto novo".
+  const max = pendencia.etapa === "projeto" ? (dados.projetos?.length ?? 0) : pendencia.etapa === "baixa" ? (dados.candidatas?.length ?? 0) + 1 : OPCOES_CATEGORIA.length;
   const escolha = lerEscolha(mensagem.texto, max);
   const cancelar = ehCancelar(mensagem.texto);
   const pareceResposta = cancelar || /^\s*(?:op[cç][aã]o\s*)?\d{1,2}\s*[.)\-]?\s*$/i.test(mensagem.texto);
@@ -130,6 +174,15 @@ export async function responderPendencia(mensagem: MensagemRecebida, enviar: (ch
   }
 
   try {
+    if (pendencia.etapa === "baixa") {
+      const candidatas = dados.candidatas ?? [];
+      if (escolha <= candidatas.length) return await darBaixa(autor, pendencia.id, dados, pendencia.fotoDataUrl, candidatas[escolha - 1], responder);
+      // "Nenhuma": segue o caminho de sempre, perguntando do que se trata.
+      const semCandidatas: DadosComprovante = { ...dados, candidatas: undefined };
+      await prisma.pendenciaWhatsapp.update({ where: { id: pendencia.id }, data: { etapa: "categoria", dados: semCandidatas as unknown as Prisma.InputJsonValue, atualizadoEm: agora.toISOString() } });
+      await responder(textoPerguntaCategoria(semCandidatas));
+      return "pergunta";
+    }
     if (pendencia.etapa === "categoria") {
       const opcao = OPCOES_CATEGORIA[escolha - 1];
       const comCategoria: DadosComprovante = { ...dados, categoria: opcao.categoria, rotuloCategoria: opcao.rotulo };

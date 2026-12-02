@@ -4,6 +4,7 @@ import { PrismaClient } from "@prisma/client";
 import type { MensagemRecebida } from "../src/lib/whatsapp/vinculo";
 import type { DadosExtraidosComprovante } from "../src/types";
 import { processarFotoRecebida, type DependenciasFoto } from "../src/services/data/server/whatsappCompraCore.server";
+import { criarConta as criarContaFinanceira } from "../src/services/data/server/contasCore.server";
 import { responderPendencia } from "../src/services/data/server/whatsappComprovanteCore.server";
 import { gerarCodigoDeVinculo, tratarMensagemRecebida } from "../src/services/data/server/whatsappCore.server";
 
@@ -309,6 +310,75 @@ async function main(): Promise<void> {
     await prisma.empresa.update({ where: { id: c.empresaId }, data: { plano: "suspenso" } });
     assert.equal(await responderPendencia(texto(c.chatId, "1"), f.responder), "negado");
     assert.equal(await prisma.contaFinanceira.count({ where: { empresaId: c.empresaId } }), 0);
+  });
+
+  // ---------------- Pix que paga uma conta já em aberto ----------------
+  const contaAberta = (empresaId: string, obraId: string, extra: { valor?: number; favorecido?: string; descricao?: string; vencimento?: string } = {}) =>
+    criarContaFinanceira(
+      { empresaId, nome: "Prep", papel: "dono", modulos: [] },
+      { tipo: "pagar", valor: extra.valor ?? 350, dataVencimento: extra.vencimento ?? "2026-11-26", dataLancamento: "2026-11-01", favorecidoOuCliente: extra.favorecido ?? "José da Silva ME", descricao: extra.descricao ?? "Diária do pedreiro", comprovanteUrl: "", origemNotaFiscal: false, precisaCompletarCadastro: false, obraId },
+    );
+
+  await teste("17. Pix de mesmo valor e favorecido de uma conta em aberto: oferece a baixa; 1 dá baixa com a data do Pix e anexa a foto, sem criar conta nova", async () => {
+    const c = await criarConta();
+    const obra = await criarProjeto(c.empresaId, "Casa Barra");
+    const aberta = await contaAberta(c.empresaId, obra);
+    await contaAberta(c.empresaId, obra, { valor: 90, favorecido: "Outro" });
+    const f = falsos(PIX);
+    assert.equal(await processarFotoRecebida(foto(c.chatId), f.deps), "pergunta");
+    const pergunta = f.enviadas.at(-1)!;
+    assert.match(pergunta, /parece pagar esta conta/);
+    assert.match(pergunta, /1\. Diária do pedreiro · José da Silva ME · vence 26\/11\/2026/);
+    assert.match(pergunta, /2\. Nenhuma: lançar como um gasto novo/);
+    assert.equal((await prisma.contaFinanceira.findUniqueOrThrow({ where: { id: aberta.id } })).status, "em_aberto", "perguntar não baixa");
+    assert.equal(await responderPendencia(texto(c.chatId, "1"), f.responder), "baixado");
+    const depois = await prisma.contaFinanceira.findUniqueOrThrow({ where: { id: aberta.id } });
+    assert.equal(depois.status, "baixada");
+    assert.equal(depois.dataBaixa, "2026-11-24");
+    assert.ok(depois.comprovanteUrl.startsWith("data:image/jpeg;base64,"));
+    assert.equal(await prisma.contaFinanceira.count({ where: { empresaId: c.empresaId } }), 2, "nenhuma conta nova");
+    assert.match(f.enviadas.at(-1)!, /Dei baixa em Diária do pedreiro/);
+    assert.equal(await responderPendencia(texto(c.chatId, "1"), f.responder), "sem_pendencia");
+  });
+
+  await teste("18. 'Nenhuma' segue o caminho de sempre: pergunta a categoria e lança a conta nova, sem tocar na aberta", async () => {
+    const c = await criarConta();
+    const obra = await criarProjeto(c.empresaId, "Casa Barra");
+    const aberta = await contaAberta(c.empresaId, obra);
+    const f = falsos(PIX);
+    await processarFotoRecebida(foto(c.chatId), f.deps);
+    assert.equal(await responderPendencia(texto(c.chatId, "2"), f.responder), "pergunta");
+    assert.match(f.enviadas.at(-1)!, /Do que se trata\?/);
+    assert.equal(await responderPendencia(texto(c.chatId, "2"), f.responder), "lancado");
+    assert.equal((await prisma.contaFinanceira.findUniqueOrThrow({ where: { id: aberta.id } })).status, "em_aberto");
+    assert.equal(await prisma.contaFinanceira.count({ where: { empresaId: c.empresaId } }), 2);
+  });
+
+  await teste("19. valor igual mas sem relação (outro nome, vencimento longe) não é oferecido; conta já baixada no meio da conversa não é baixada de novo; membro com o módulo de captura também vê a opção", async () => {
+    const longe = await criarConta();
+    const obraL = await criarProjeto(longe.empresaId, "Casa Barra");
+    await contaAberta(longe.empresaId, obraL, { favorecido: "Padaria Central", vencimento: "2026-08-01" });
+    const f1 = falsos(PIX);
+    await processarFotoRecebida(foto(longe.chatId), f1.deps);
+    assert.match(f1.enviadas.at(-1)!, /Do que se trata\?/, "sem candidata, a pergunta é a de sempre");
+
+    const c = await criarConta();
+    const obra = await criarProjeto(c.empresaId, "Casa Barra");
+    const aberta = await contaAberta(c.empresaId, obra);
+    const f2 = falsos(PIX);
+    await processarFotoRecebida(foto(c.chatId), f2.deps);
+    await prisma.contaFinanceira.update({ where: { id: aberta.id }, data: { status: "baixada", dataBaixa: "2026-11-23" } });
+    assert.equal(await responderPendencia(texto(c.chatId, "1"), f2.responder), "expirado");
+    assert.match(f2.enviadas.at(-1)!, /já não está em aberto/);
+    assert.equal((await prisma.contaFinanceira.findUniqueOrThrow({ where: { id: aberta.id } })).dataBaixa, "2026-11-23", "a baixa que já existia não muda");
+
+    const so = await criarConta({ papel: "membro", modulos: ["captura"] });
+    // O módulo de captura escreve contas a pagar, então também vê a oferta de baixa.
+    const obraS = await criarProjeto(so.empresaId, "Casa Barra");
+    await contaAberta(so.empresaId, obraS);
+    const f3 = falsos(PIX);
+    await processarFotoRecebida(foto(so.chatId), f3.deps);
+    assert.match(f3.enviadas.at(-1)!, /parece pagar/);
   });
 
   await teste("10. limite de leituras por hora vale também pelo WhatsApp", async () => {

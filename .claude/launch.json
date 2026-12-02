@@ -17,6 +17,15 @@
         "demo:dev"
       ],
       "port": 3100
+    },
+    {
+      "name": "elo-demo-3200",
+      "runtimeExecutable": "yarn",
+      "runtimeArgs": [
+        "demo:dev",
+        "3200"
+      ],
+      "port": 3200
     }
   ]
 }

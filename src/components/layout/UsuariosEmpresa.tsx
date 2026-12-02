@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AcessoTemporario, ListaUsuariosEmpresa, ResultadoAction, SituacaoUsuarioEmpresa, UsuarioEmpresaItem } from "@/types";
 import { usuariosEmpresaRepositorio as repo } from "@/services/data";
 import { formatarDataHora } from "@/lib/formatadores";
@@ -30,6 +30,12 @@ export function UsuariosEmpresa() {
   const [ocupado, setOcupado] = useState(false);
   const [painel, setPainel] = useState<Painel>(null);
   const [acessoNovo, setAcessoNovo] = useState<{ titulo: string; acesso: AcessoTemporario } | null>(null);
+  const quadroDoAcesso = useRef<HTMLDivElement>(null);
+
+  // O quadro com a senha nasce no topo da lista; quem clicou em "Redefinir" lá embaixo precisa vê-lo aparecer.
+  useEffect(() => {
+    if (acessoNovo) quadroDoAcesso.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [acessoNovo]);
 
   const carregar = useCallback(async () => {
     const resultado = await repo.listar();
@@ -78,7 +84,7 @@ export function UsuariosEmpresa() {
       )}
 
       {acessoNovo && (
-        <div role="status" className="flex flex-col gap-2 rounded-lg border border-success bg-success-bg px-3 py-3 text-sm">
+        <div ref={quadroDoAcesso} role="status" className="flex flex-col gap-2 rounded-lg border border-success bg-success-bg px-3 py-3 text-sm">
           <p className="font-medium text-success">{acessoNovo.titulo}: passe estes dados para {acessoNovo.acesso.nome}</p>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-foreground">
             <dt className="text-muted">Empresa</dt>

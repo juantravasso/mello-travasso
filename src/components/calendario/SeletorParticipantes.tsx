@@ -33,7 +33,7 @@ export function SeletorParticipantes({ selecionados, aoMudar }: { selecionados: 
     if (!colegas) return [];
     const termo = normalizarBusca(busca);
     if (!termo) return colegas;
-    return colegas.filter((c) => normalizarBusca(c.nome).includes(termo) || c.email.toLowerCase().includes(termo));
+    return colegas.filter((c) => normalizarBusca(c.nome).includes(termo) || (c.email ?? "").toLowerCase().includes(termo));
   }, [colegas, busca]);
 
   function alternar(id: string) {
@@ -64,7 +64,7 @@ export function SeletorParticipantes({ selecionados, aoMudar }: { selecionados: 
                   <input type="checkbox" checked={selecionados.includes(c.id)} onChange={() => alternar(c.id)} className="h-4 w-4 flex-shrink-0 accent-[var(--color-primary)]" />
                   <span className="min-w-0">
                     <span className="block truncate font-medium text-foreground">{c.nome}</span>
-                    <span className="block truncate text-xs text-muted">{c.email}</span>
+                    <span className="block truncate text-xs text-muted">{c.email ?? ""}</span>
                   </span>
                 </label>
               </li>

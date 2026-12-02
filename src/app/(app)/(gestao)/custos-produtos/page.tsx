@@ -7,7 +7,7 @@ import { useItensProduto } from "@/hooks/useItensProduto";
 import { useObras } from "@/hooks/useObras";
 import { itensProdutoRepositorio } from "@/services/data";
 import { Card } from "@/components/ui/Card";
-import { Input } from "@/components/ui/Input";
+import { Autocomplete } from "@/components/ui/Autocomplete";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { GraficoPreco } from "@/components/produtos/GraficoPreco";
 import { formatarData, formatarMoeda } from "@/lib/formatadores";
@@ -46,18 +46,13 @@ export default function CustosProdutosPage() {
       <PageHeader titulo="Custo de Produtos" />
 
       <Card className="mb-4">
-        <Input
+        <Autocomplete
           label="Buscar produto/material"
-          list="descricoes-produto"
+          sugestoes={descricoes}
           placeholder="ex.: cimento, vergalhão 10mm"
           value={busca}
-          onChange={(e) => void buscar(e.target.value)}
+          onChange={(valor) => void buscar(valor)}
         />
-        <datalist id="descricoes-produto">
-          {descricoes.map((d) => (
-            <option key={d} value={d} />
-          ))}
-        </datalist>
       </Card>
 
       {buscando && <p className="text-sm text-muted">Buscando…</p>}

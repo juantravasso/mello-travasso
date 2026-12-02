@@ -61,7 +61,10 @@ export async function criarSessao(usuarioId: string): Promise<void> {
 export interface SessaoValida {
   usuarioId: string;
   nome: string;
-  email: string;
+  /** Opcional: quem entra por empresa + usuário pode não ter e-mail. */
+  email: string | null;
+  /** Nome de entrada (primeiro nome) dentro da empresa. */
+  usuarioLogin: string | null;
   empresaId: string;
   papel: "dono" | "membro";
   /** Administrador da plataforma (independente do papel na empresa). */
@@ -139,10 +142,12 @@ export async function lerSessao(): Promise<SessaoValida | null> {
     usuarioId: sessao.usuario.id,
     nome: sessao.usuario.nome,
     email: sessao.usuario.email,
+    usuarioLogin: sessao.usuario.usuarioLogin,
     empresaId: sessao.usuario.empresaId,
     papel: sessao.usuario.papel,
     admin: sessao.usuario.papelPlataforma === "admin",
-    emailConfirmado: sessao.usuario.emailConfirmadoEm !== null,
+    // Sem e-mail não há o que confirmar: o aviso de "confirme seu e-mail" não aparece.
+    emailConfirmado: sessao.usuario.email === null || sessao.usuario.emailConfirmadoEm !== null,
     trocaSenhaPendente: sessao.usuario.trocarSenha,
     // Lido do banco a cada requisição: tirar ou dar um módulo vale na hora, sem derrubar a sessão.
     modulos: sessao.usuario.papel === "dono" ? TODOS_OS_MODULOS : normalizarModulos(sessao.usuario.modulos),

@@ -5,6 +5,7 @@ import type {
   CatalogoRepositorio,
   ContasRepositorio,
   EstoqueRepositorio,
+  ClientesRepositorio,
   FornecedoresRepositorio,
   FuncionariosRepositorio,
   ItensProdutoRepositorio,
@@ -140,6 +141,7 @@ import {
   obterFornecedorPorId,
   resolverFornecedor,
 } from "./server/fornecedoresActions";
+import { atualizarCliente, criarCliente, listarClientes, listarOpcoesClientes, obterClientePorId } from "./server/clientesActions";
 import {
   criarProduto,
   listarMovimentos,
@@ -211,6 +213,14 @@ export const catalogoRepositorio: CatalogoRepositorio = {
   criarCategoria: criarCategoriaPersonalizada,
   listarFormasPagamento: listarFormasPagamentoPersonalizadas,
   criarFormaPagamento: criarFormaPagamentoPersonalizada,
+};
+
+export const clientesRepositorio: ClientesRepositorio = {
+  listar: listarClientes,
+  obterPorId: obterClientePorId,
+  opcoes: listarOpcoesClientes,
+  criar: criarCliente,
+  atualizar: atualizarCliente,
 };
 
 export const fornecedoresRepositorio: FornecedoresRepositorio = {
@@ -365,6 +375,7 @@ export type {
   CatalogoRepositorio,
   ContasRepositorio,
   EstoqueRepositorio,
+  ClientesRepositorio,
   FornecedoresRepositorio,
   FuncionariosRepositorio,
   ItensProdutoRepositorio,

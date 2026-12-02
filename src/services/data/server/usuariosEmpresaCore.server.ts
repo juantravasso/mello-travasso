@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { verificarLimite } from "@/lib/auth/limite";
 import { gerarHash } from "@/lib/auth/senha";
 import { modulosDisponiveis, normalizarModulos, rotuloDoModulo, TODOS_OS_MODULOS, type ModuloChave } from "@/lib/auth/modulos";
-import { fimDaSenhaTemporaria, SENHA_TEMPORARIA, VALIDADE_SENHA_TEMPORARIA_DIAS } from "@/lib/auth/senhaTemporaria.server";
+import { fimDaSenhaTemporaria, gerarSenhaTemporaria, VALIDADE_SENHA_TEMPORARIA_DIAS } from "@/lib/auth/senhaTemporaria.server";
 import { normalizarBusca } from "@/lib/rede/texto";
 import { alterarModulosSchema, alvoUsuarioSchema, criarUsuarioSchema } from "@/lib/validacao/usuarios";
 import type { AcessoTemporario, ListaUsuariosEmpresa, SituacaoUsuarioEmpresa, UsuarioEmpresaItem } from "@/types";
@@ -19,7 +19,7 @@ import { ErroDeNegocio } from "./resultado.server";
 export const LIMITE_USUARIOS_POR_EMPRESA = 25;
 const CRIACOES_POR_HORA = 20;
 const UMA_HORA_MS = 60 * 60 * 1000;
-const MENSAGEM_NAO_FOI_POSSIVEL = "Não foi possível criar este usuário. Confira os dados ou tente outro e-mail.";
+const MENSAGEM_NAO_FOI_POSSIVEL = "Não foi possível criar este usuário. Confira os dados: o usuário e o e-mail não podem estar em uso.";
 
 function situacaoDe(u: {
   desativadoEm: string | null;
@@ -36,8 +36,22 @@ function situacaoDe(u: {
   return "ativo";
 }
 
-function acesso(nome: string, email: string, modulos: ModuloChave[], usuarioId?: string): AcessoTemporario {
-  return { usuarioId, nome, email, senhaTemporaria: SENHA_TEMPORARIA, validadeDias: VALIDADE_SENHA_TEMPORARIA_DIAS, modulos };
+async function nomeDaEmpresa(empresaId: string): Promise<string> {
+  const e = await prisma.empresa.findUnique({ where: { id: empresaId }, select: { nomeFantasia: true, razaoSocial: true } });
+  return e?.nomeFantasia?.trim() || e?.razaoSocial || "";
+}
+
+function acesso(dados: { empresa: string; nome: string; usuario: string; email?: string | null; senhaTemporaria: string; modulos: ModuloChave[]; usuarioId?: string }): AcessoTemporario {
+  return {
+    usuarioId: dados.usuarioId,
+    nome: dados.nome,
+    empresa: dados.empresa,
+    usuario: dados.usuario,
+    email: dados.email ?? undefined,
+    senhaTemporaria: dados.senhaTemporaria,
+    validadeDias: VALIDADE_SENHA_TEMPORARIA_DIAS,
+    modulos: dados.modulos,
+  };
 }
 
 /** Módulos que o plano da empresa permite liberar (o gratuito não tem os de gestão). */
@@ -67,6 +81,7 @@ export async function listar(ctx: Contexto): Promise<ListaUsuariosEmpresa> {
       id: true,
       nome: true,
       email: true,
+      usuarioLogin: true,
       papel: true,
       modulos: true,
       criadoEm: true,
@@ -85,7 +100,8 @@ export async function listar(ctx: Contexto): Promise<ListaUsuariosEmpresa> {
   const itens: UsuarioEmpresaItem[] = usuarios.map((u) => ({
     id: u.id,
     nome: u.nome,
-    email: u.email,
+    email: u.email ?? undefined,
+    usuario: u.usuarioLogin ?? undefined,
     papel: u.papel,
     modulos: u.papel === "dono" ? [...TODOS_OS_MODULOS] : normalizarModulos(u.modulos),
     situacao: situacaoDe(u),
@@ -105,7 +121,7 @@ export async function criar(ctx: Contexto, input: unknown, senhaDoDono: string):
   const limite = await verificarLimite(`usuarios-criar:${ctx.empresaId}`, CRIACOES_POR_HORA, UMA_HORA_MS);
   if (!limite.permitido) throw new ErroDeNegocio("Muitos usuários criados em pouco tempo. Tente de novo mais tarde.");
 
-  const existentes = await prisma.usuario.findMany({ where: { empresaId: ctx.empresaId }, select: { nome: true } });
+  const existentes = await prisma.usuario.findMany({ where: { empresaId: ctx.empresaId }, select: { nome: true, usuarioLogin: true } });
   if (existentes.length >= LIMITE_USUARIOS_POR_EMPRESA) {
     throw new ErroDeNegocio(`Cada empresa pode ter até ${LIMITE_USUARIOS_POR_EMPRESA} usuários.`);
   }
@@ -115,8 +131,14 @@ export async function criar(ctx: Contexto, input: unknown, senhaDoDono: string):
     throw new ErroDeNegocio("Já existe um usuário com esse nome nesta empresa. Use o nome completo para diferenciar as pessoas.");
   }
 
+  // O usuário é o que a pessoa digita para entrar: dois iguais na mesma empresa não se distinguiriam.
+  if (existentes.some((u) => u.usuarioLogin === parsed.data.usuario)) {
+    throw new ErroDeNegocio(`Já existe alguém com o usuário "${parsed.data.usuario}" nesta empresa. Escolha outro, por exemplo o nome com a inicial do sobrenome.`);
+  }
+
   const agora = new Date();
   const iso = agora.toISOString();
+  const senhaTemporaria = gerarSenhaTemporaria();
   let criadoId: string;
   try {
     const criado = await prisma.usuario.create({
@@ -125,7 +147,8 @@ export async function criar(ctx: Contexto, input: unknown, senhaDoDono: string):
         empresaId: ctx.empresaId,
         nome: parsed.data.nome,
         email: parsed.data.email,
-        senhaHash: await gerarHash(SENHA_TEMPORARIA),
+        usuarioLogin: parsed.data.usuario,
+        senhaHash: await gerarHash(senhaTemporaria),
         papel: "membro",
         modulos,
         trocarSenha: true,
@@ -141,7 +164,7 @@ export async function criar(ctx: Contexto, input: unknown, senhaDoDono: string):
     if (erro instanceof Prisma.PrismaClientKnownRequestError && erro.code === "P2002") throw new ErroDeNegocio(MENSAGEM_NAO_FOI_POSSIVEL);
     throw erro;
   }
-  return acesso(parsed.data.nome, parsed.data.email, modulos, criadoId);
+  return acesso({ empresa: await nomeDaEmpresa(ctx.empresaId), nome: parsed.data.nome, usuario: parsed.data.usuario, email: parsed.data.email, senhaTemporaria, modulos, usuarioId: criadoId });
 }
 
 /** Desfaz um usuário que acabou de ser criado (a ficha do funcionário não pôde ser gravada em seguida). */
@@ -153,7 +176,7 @@ export async function desfazerCriacao(ctx: Contexto, usuarioId: string): Promise
 async function obterMembroDaEmpresa(empresaId: string, usuarioIdAlvo: string, usuarioIdSessao: string) {
   const alvo = await prisma.usuario.findFirst({
     where: { id: usuarioIdAlvo, empresaId },
-    select: { id: true, nome: true, email: true, papel: true, desativadoEm: true, modulos: true },
+    select: { id: true, nome: true, email: true, usuarioLogin: true, papel: true, desativadoEm: true, modulos: true },
   });
   if (!alvo) throw new ErroDeNegocio("Usuário não encontrado.");
   if (alvo.id === usuarioIdSessao || alvo.papel !== "membro") throw new ErroDeNegocio("Não dá para alterar o responsável pela conta.");
@@ -185,7 +208,8 @@ export async function redefinirAcesso(ctx: Contexto, usuarioId: string, senhaDoD
   if (alvo.desativadoEm) throw new ErroDeNegocio("Reative o usuário antes de redefinir o acesso.");
 
   const agora = new Date();
-  const hash = await gerarHash(SENHA_TEMPORARIA);
+  const senhaTemporaria = gerarSenhaTemporaria();
+  const hash = await gerarHash(senhaTemporaria);
   await prisma.$transaction([
     prisma.usuario.update({
       where: { id: alvo.id },
@@ -201,7 +225,7 @@ export async function redefinirAcesso(ctx: Contexto, usuarioId: string, senhaDoD
     }),
     prisma.sessao.deleteMany({ where: { usuarioId: alvo.id } }),
   ]);
-  return acesso(alvo.nome, alvo.email, normalizarModulos(alvo.modulos));
+  return acesso({ empresa: await nomeDaEmpresa(ctx.empresaId), nome: alvo.nome, usuario: alvo.usuarioLogin ?? "", email: alvo.email, senhaTemporaria, modulos: normalizarModulos(alvo.modulos) });
 }
 
 /** Desativa: o histórico de contas e estoque continua com o nome dele, mas ele não entra mais. */

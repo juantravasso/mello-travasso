@@ -16,3 +16,42 @@ export function formatarCpfCnpj(valor?: string): string {
   }
   return digitos;
 }
+
+function todosIguais(d: string): boolean {
+  return /^(\d)\1+$/.test(d);
+}
+
+/** CPF com 11 dígitos e os dois dígitos verificadores certos (rejeita 111.111.111-11 e parecidos). */
+export function cpfValido(valor?: string): boolean {
+  const d = normalizarDocumento(valor);
+  if (!d || d.length !== 11 || todosIguais(d)) return false;
+  for (const tamanho of [9, 10]) {
+    let soma = 0;
+    for (let i = 0; i < tamanho; i++) soma += Number(d[i]) * (tamanho + 1 - i);
+    const dv = ((soma * 10) % 11) % 10;
+    if (dv !== Number(d[tamanho])) return false;
+  }
+  return true;
+}
+
+/** CNPJ com 14 dígitos e os dois dígitos verificadores certos. */
+export function cnpjValido(valor?: string): boolean {
+  const d = normalizarDocumento(valor);
+  if (!d || d.length !== 14 || todosIguais(d)) return false;
+  for (const tamanho of [12, 13]) {
+    const pesos = tamanho === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    let soma = 0;
+    for (let i = 0; i < tamanho; i++) soma += Number(d[i]) * pesos[i];
+    const resto = soma % 11;
+    const dv = resto < 2 ? 0 : 11 - resto;
+    if (dv !== Number(d[tamanho])) return false;
+  }
+  return true;
+}
+
+/** "pf" (CPF válido), "pj" (CNPJ válido) ou null. */
+export function tipoPessoaDoDocumento(valor?: string): "pf" | "pj" | null {
+  if (cpfValido(valor)) return "pf";
+  if (cnpjValido(valor)) return "pj";
+  return null;
+}

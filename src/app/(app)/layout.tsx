@@ -61,7 +61,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       temGestao={recursos.has("gestao")}
       admin={sessao.admin}
       emailConfirmado={sessao.emailConfirmado}
-      emailUsuario={sessao.email}
+      emailUsuario={sessao.email ?? ""}
       papel={sessao.papel}
       modulos={sessao.modulos}
       perfilPendente={perfilPendente}

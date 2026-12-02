@@ -32,7 +32,11 @@ import type {
   DenunciarInput,
   DirecaoMovimento,
   FiltrosContaFinanceira,
+  FiltrosCliente,
   FiltrosFornecedor,
+  Cliente,
+  NovoClienteInput,
+  OpcoesClientes,
   FiltrosFuncionario,
   FiltrosItemProduto,
   Fornecedor,
@@ -147,6 +151,14 @@ export interface CatalogoRepositorio {
   criarCategoria(tipo: TipoConta, input: NovaOpcaoPersonalizadaInput): Promise<OpcaoPersonalizada>;
   listarFormasPagamento(): Promise<OpcaoPersonalizada[]>;
   criarFormaPagamento(input: NovaOpcaoPersonalizadaInput): Promise<OpcaoPersonalizada>;
+}
+
+export interface ClientesRepositorio {
+  listar(filtros?: FiltrosCliente): Promise<Cliente[]>;
+  obterPorId(id: string): Promise<Cliente | null>;
+  opcoes(): Promise<OpcoesClientes>;
+  criar(input: NovoClienteInput): Promise<ResultadoAction<Cliente>>;
+  atualizar(id: string, input: Partial<NovoClienteInput>): Promise<ResultadoAction<Cliente>>;
 }
 
 export interface FornecedoresRepositorio {

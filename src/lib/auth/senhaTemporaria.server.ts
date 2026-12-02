@@ -1,9 +1,19 @@
 import "server-only";
+import { randomInt } from "node:crypto";
 
-// Senha inicial que o dono da empresa entrega a quem ele cadastra. O usuário é obrigado a trocá-la no
-// primeiro acesso (flag `trocarSenha`) e ela deixa de valer sozinha depois de alguns dias, para não
-// ficar uma conta aberta com uma senha que várias pessoas conhecem.
-export const SENHA_TEMPORARIA = "mudar1234";
+// Senha inicial que o dono da empresa entrega a quem ele cadastra: sempre começa com 1234 e termina com 6 letras e
+// números sorteados (sem 0/O/1/l, que se confundem ao ditar). O sufixo existe porque empresa e usuário são públicos:
+// com "1234" igual para todos, qualquer um entraria na conta de quem ainda não trocou a senha.
+// A pessoa só entra no sistema depois de trocá-la (flag `trocarSenha`), e ela deixa de valer sozinha em alguns dias.
+const PREFIXO = "1234";
+const ALFABETO = "abcdefghjkmnpqrstuvwxyz23456789";
+const TAMANHO_SUFIXO = 6;
+
+export function gerarSenhaTemporaria(): string {
+  let sufixo = "";
+  for (let i = 0; i < TAMANHO_SUFIXO; i++) sufixo += ALFABETO[randomInt(ALFABETO.length)];
+  return `${PREFIXO}${sufixo}`;
+}
 
 const DIAS_DE_VALIDADE = 7;
 

@@ -20,7 +20,8 @@ export function LoginForm() {
 
   async function acao(_estadoAnterior: EstadoLogin, formData: FormData): Promise<EstadoLogin> {
     const resultado = await entrar({
-      email: String(formData.get("email") ?? ""),
+      empresa: String(formData.get("empresa") ?? ""),
+      usuario: String(formData.get("usuario") ?? ""),
       senha: String(formData.get("senha") ?? ""),
     });
 
@@ -43,21 +44,15 @@ export function LoginForm() {
 
   return (
     <form action={formAction} className="flex flex-col gap-5" noValidate>
-      <Input
-        id="email"
-        name="email"
-        type="email"
-        label="E-mail"
-        autoComplete="email"
-        required
-        erro={estado.campos?.email}
-      />
+      <Input id="empresa" name="empresa" label="Empresa" autoComplete="organization" placeholder="Nome da sua empresa" autoCapitalize="none" required erro={estado.campos?.empresa} />
+      <Input id="usuario" name="usuario" label="Usuário" autoComplete="username" placeholder="Seu primeiro nome" autoCapitalize="none" spellCheck={false} required erro={estado.campos?.usuario} />
 
       <div className="flex flex-col gap-1">
         <Input id="senha" name="senha" type="password" label="Senha" autoComplete="current-password" required erro={estado.campos?.senha} />
         <Link href="/esqueci-senha" className="w-fit py-1 text-xs font-medium text-muted underline underline-offset-4 hover:text-foreground">
           Esqueci minha senha
         </Link>
+        <p className="text-xs text-muted">Sem e-mail cadastrado? Peça ao responsável pela sua empresa para redefinir o seu acesso.</p>
       </div>
 
       {estado.erroGeral && (

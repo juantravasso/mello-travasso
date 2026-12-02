@@ -40,7 +40,7 @@ export interface ListaCompromissos {
 export interface ColegaItem {
   id: string;
   nome: string;
-  email: string;
+  email?: string;
 }
 
 export interface EntradaCompromisso {

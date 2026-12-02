@@ -92,12 +92,13 @@ export async function obterUm(ctx: Contexto, id: string): Promise<CompromissoIte
 
 /** Usuários ativos da mesma empresa, para escolher com quem compartilhar. */
 export async function listarColegas(ctx: Contexto): Promise<ColegaItem[]> {
-  return prisma.usuario.findMany({
+  const colegas = await prisma.usuario.findMany({
     where: { ...comAcessoAoCalendario(ctx.empresaId), id: { not: ctx.usuarioId } },
     select: { id: true, nome: true, email: true },
     orderBy: [{ nome: "asc" }, { id: "asc" }],
     take: 100,
   });
+  return colegas.map((c) => ({ id: c.id, nome: c.nome, email: c.email ?? undefined }));
 }
 
 /** Quem pode estar em um compromisso: ativo, da empresa e com o módulo Calendário (o dono sempre tem). */

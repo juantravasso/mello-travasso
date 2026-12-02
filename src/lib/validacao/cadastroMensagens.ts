@@ -16,7 +16,7 @@ export function rotuloDoCampo(campo: string, tipo: TipoPessoaCadastro): string {
     case "nomeUsuario":
       return "Seu nome";
     case "email":
-      return "E-mail";
+      return "E-mail (opcional)";
     case "senha":
       return "Senha";
     case "aceiteTermos":

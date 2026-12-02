@@ -65,7 +65,7 @@ export function UsuariosEmpresa() {
       <div>
         <p className="font-medium text-foreground">Usuários da empresa</p>
         <p className="text-sm text-muted">
-          Cada pessoa entra com o próprio e-mail, e o nome dela aparece em tudo o que lançar ou movimentar nas contas e no estoque. Para dar acesso a alguém novo,
+          Cada pessoa entra com o nome da empresa, o próprio usuário e a senha, e o nome dela aparece em tudo o que lançar ou movimentar nas contas e no estoque. Para dar acesso a alguém novo,
           cadastre a pessoa em Funcionários.
         </p>
       </div>
@@ -80,15 +80,17 @@ export function UsuariosEmpresa() {
         <div role="status" className="flex flex-col gap-2 rounded-lg border border-success bg-success-bg px-3 py-3 text-sm">
           <p className="font-medium text-success">{acessoNovo.titulo}: passe estes dados para {acessoNovo.acesso.nome}</p>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-foreground">
-            <dt className="text-muted">E-mail</dt>
-            <dd className="break-all font-medium">{acessoNovo.acesso.email}</dd>
+            <dt className="text-muted">Empresa</dt>
+            <dd className="break-words font-medium">{acessoNovo.acesso.empresa}</dd>
+            <dt className="text-muted">Usuário</dt>
+            <dd className="font-mono font-medium">{acessoNovo.acesso.usuario}</dd>
             <dt className="text-muted">Senha inicial</dt>
             <dd className="font-mono font-medium">{acessoNovo.acesso.senhaTemporaria}</dd>
             <dt className="text-muted">Acesso a</dt>
             <dd>{acessoNovo.acesso.modulos.map(rotuloDoModulo).join(", ")}</dd>
           </dl>
           <p className="text-muted">
-            No primeiro acesso a pessoa é obrigada a escolher uma senha só dela. A senha inicial vale por {acessoNovo.acesso.validadeDias} dias; depois
+            A pessoa só entra no sistema depois de escolher uma senha só dela. A senha inicial vale por {acessoNovo.acesso.validadeDias} dias; depois
             disso é preciso redefinir o acesso. Esta mensagem some quando você sair desta tela.
           </p>
           <Button type="button" tamanho="sm" variante="ghost" className="w-fit" onClick={() => setAcessoNovo(null)}>
@@ -182,7 +184,7 @@ function LinhaUsuario({
         {u.papel === "dono" && !u.voce && <Badge tom="neutral">Responsável</Badge>}
         <Badge tom={situacao.tom}>{situacao.rotulo}</Badge>
       </div>
-      <p className="break-all text-sm text-muted">{u.email}</p>
+      <p className="break-all text-sm text-muted">{[u.usuario && `usuário ${u.usuario}`, u.email].filter(Boolean).join(" · ") || "—"}</p>
       <p className="text-xs text-muted">{textoAtividade(u)}</p>
       <p className="text-xs text-muted">{u.papel === "dono" ? "Acesso a todos os módulos" : `Acesso: ${resumoModulos(u.modulos)}`}</p>
       {membro && (

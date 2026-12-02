@@ -19,6 +19,7 @@
     "testar:whatsapp-avisos": "node --conditions=react-server --import tsx --env-file=.env.local scripts/testar-whatsapp-avisos.ts",
     "testar:whatsapp-foto": "node --conditions=react-server --import tsx --env-file=.env.local scripts/testar-whatsapp-foto.ts",
     "comparar:modelos-nota": "node --conditions=react-server --import tsx --env-file=.env.local scripts/comparar-modelos-nota.ts",
+    "testar:login": "node --conditions=react-server --import tsx --env-file=.env.local scripts/testar-login-usuario.ts",
     "testar:whatsapp-assistente": "node --conditions=react-server --import tsx --env-file=.env.local scripts/testar-whatsapp-assistente.ts",
     "testar:assinaturas": "node --conditions=react-server --import tsx --env-file=.env.local scripts/testar-assinatura-comercial.ts",
     "demo:semear": "node --conditions=react-server --import tsx scripts/demo/semear-demo.ts",

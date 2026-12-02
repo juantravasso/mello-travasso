@@ -96,7 +96,7 @@ async function criarDono(empresaId: string, sufixo: string, o: { criadoEm: Date;
       atualizadoEm: iso(),
     },
   });
-  return { id: u.id, email: u.email, token: u.tokenDescadastro };
+  return { id: u.id, email: u.email as string, token: u.tokenDescadastro };
 }
 
 async function criarConta(empresaId: string): Promise<void> {

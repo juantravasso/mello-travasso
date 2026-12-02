@@ -247,6 +247,7 @@ export async function processarAssinaturasComerciais(agora: Date = new Date()): 
         agora,
       });
       for (const dono of await donosAtivos(a.empresaId)) {
+        if (!dono.email) continue; // dono sem e-mail vê o aviso de vencimento no app
         await enviarEmail({
           para: dono.email,
           assunto: `Sua assinatura ${u.rotulo} (${a.planoComercial.nome}) vence em ${vencimento}`,

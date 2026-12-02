@@ -18,7 +18,7 @@ export interface EmpresaAdminItem {
   testeTerminaEm?: string;
   bloqueadaEm?: string;
   criadoEm: string;
-  usuarios: { id: string; email: string }[];
+  usuarios: { id: string; email: string | null }[];
   perfilSlug?: string;
   perfilStatus?: "rascunho" | "publicado" | "indicado" | "suspenso";
   /** A empresa da própria sessão: não pode ser bloqueada por quem a usa. */
@@ -30,7 +30,7 @@ export interface EmpresaAdminItem {
 export interface UsuarioAdminItem {
   id: string;
   nome: string;
-  email: string;
+  email: string | null;
   empresaId: string;
   empresaNome: string;
   papel: "dono" | "membro";

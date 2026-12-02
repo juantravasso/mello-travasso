@@ -463,6 +463,7 @@ async function tratarEmail(e: Candidato, agora: Date, config: ConfigCicloDeVida,
 
   const u = e.usuario;
   if (u.desativadoEm || u.bloqueadoPlataformaEm || e.empresa.bloqueadaEm) return cancelar(e.id, "conta inativa", iso, r);
+  if (!u.email) return cancelar(e.id, "usuário sem e-mail", iso, r);
   if (!u.emailConfirmadoEm) {
     // Não escreve para endereço não confirmado (pode ser digitado errado). Espera a confirmação até a tolerância.
     if (agora.getTime() - Date.parse(e.criadoEm) > TOLERANCIA_CAMPANHA_MS) return cancelar(e.id, "e-mail não confirmado", iso, r);

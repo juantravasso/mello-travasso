@@ -43,7 +43,7 @@ export async function enviarLinkDeRedefinicao(email: string): Promise<void> {
     where: { email },
     select: { id: true, nome: true, email: true, emailConfirmadoEm: true, bloqueadoPlataformaEm: true, desativadoEm: true, empresa: { select: { bloqueadaEm: true } } },
   });
-  if (!usuario || usuario.bloqueadoPlataformaEm || usuario.desativadoEm || usuario.empresa.bloqueadaEm) return;
+  if (!usuario?.email || usuario.bloqueadoPlataformaEm || usuario.desativadoEm || usuario.empresa.bloqueadaEm) return;
 
   const proprio = await verificarLimite("email-redefinicao-dia", LIMITE_REDEFINICAO_DIA, UM_DIA_MS);
   const global = await verificarLimite("email-global-dia", LIMITE_GLOBAL_DIA, UM_DIA_MS);
@@ -52,6 +52,7 @@ export async function enviarLinkDeRedefinicao(email: string): Promise<void> {
     return;
   }
 
+  const emailDoUsuario = usuario.email;
   const token = randomBytes(32).toString("base64url");
   const agora = new Date();
   await prisma.$transaction(async (tx) => {
@@ -67,7 +68,7 @@ export async function enviarLinkDeRedefinicao(email: string): Promise<void> {
         usuarioId: usuario.id,
         tipo: TIPO,
         tokenHash: hashToken(token),
-        email: usuario.email,
+        email: emailDoUsuario,
         expiraEm: new Date(agora.getTime() + VALIDADE_MS).toISOString(),
         criadoEm: agora.toISOString(),
       },
@@ -84,7 +85,7 @@ export async function enviarLinkDeRedefinicao(email: string): Promise<void> {
     ? ""
     : `<p><strong>Atenção:</strong> esta conta nunca teve o e-mail confirmado. Se você não a criou, não clique no botão e escreva para ${MARCA.emailContato}.</p>`;
   await enviarEmail({
-    para: usuario.email,
+    para: emailDoUsuario,
     assunto: `Redefinição de senha no ${MARCA.nome}`,
     texto:
       `Olá, ${nome}.\n\n` +
@@ -168,6 +169,9 @@ export async function redefinirSenhaComToken(token: string, senhaNova: string): 
     await tx.tokenEmail.deleteMany({ where: { usuarioId: usuario.id, tipo: TIPO, usadoEm: null } });
     return "redefinida" as const;
   });
-  if (resultado === "redefinida") after(() => avisarSenhaAlterada(usuario).catch(() => undefined));
+  if (resultado === "redefinida" && usuario.email) {
+    const destino = { nome: usuario.nome, email: usuario.email };
+    after(() => avisarSenhaAlterada(destino).catch(() => undefined));
+  }
   return resultado;
 }

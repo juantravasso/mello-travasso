@@ -22,9 +22,6 @@ interface OpcaoInterna {
   desabilitada: boolean;
 }
 
-// Abaixo disso não vale a pena mostrar a busca — a lista já cabe de vista.
-const LIMITE_PARA_BUSCA = 6;
-
 function textoDe(node: ReactNode): string {
   if (typeof node === "string" || typeof node === "number") return String(node);
   if (Array.isArray(node)) return node.map(textoDe).join(" ");
@@ -65,7 +62,8 @@ export function Select({ label, value, onChange, children, id, className, disabl
   const idGerado = useId();
   const idFinal = id ?? idGerado;
 
-  const mostrarBusca = opcoes.length > LIMITE_PARA_BUSCA;
+  // Todo dropdown do site tem a barra de busca, mesmo com poucas opções (pedido do produto: comportamento igual em todos).
+  const mostrarBusca = true;
   const opcoesFiltradas =
     mostrarBusca && busca.trim() !== ""
       ? opcoes.filter((o) => o.textoBusca.includes(busca.trim().toLowerCase()) || o.textoBusca.startsWith("+"))

@@ -26,6 +26,7 @@ export async function reenviarConfirmacaoEmail(): Promise<ResultadoAction<null>>
       select: { id: true, nome: true, email: true, emailConfirmadoEm: true },
     });
     if (usuario.emailConfirmadoEm) return null;
+    if (!usuario.email) throw new ErroDeNegocio("Você ainda não cadastrou um e-mail. Informe um em Configurações.");
 
     // Três tetos: o intervalo curto evita rajada, o diário limita o custo de envio
     // e o por IP impede usar o recurso para encher caixas de e-mail alheias.
@@ -40,7 +41,7 @@ export async function reenviarConfirmacaoEmail(): Promise<ResultadoAction<null>>
       if (!ip.permitido) throw new ErroDeNegocio("Muitos pedidos a partir desta rede hoje. Tente de novo amanhã.");
     }
 
-    const enviado = await emitirConfirmacaoDeEmail(usuario);
+    const enviado = await emitirConfirmacaoDeEmail({ id: usuario.id, nome: usuario.nome, email: usuario.email });
     if (!enviado) throw new ErroDeNegocio("Não foi possível enviar o e-mail agora. Tente de novo em alguns minutos.");
     return null;
   });

@@ -19,8 +19,8 @@ import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { hojeISO } from "@/lib/formatadores";
+import { normalizarUsuarioLogin, sugerirUsuarioLogin } from "@/lib/auth/usuarioLogin";
 
-const SENHA_INICIAL = "mudar1234";
 const VALIDADE_DIAS = 7;
 
 export default function NovoFuncionarioPage() {
@@ -35,6 +35,9 @@ export default function NovoFuncionarioPage() {
   const [cargo, setCargo] = useState("");
   const [telefone, setTelefone] = useState("");
   const [email, setEmail] = useState("");
+  // Usuário de entrada: sugerido pelo primeiro nome, editável (dois "João" na mesma empresa precisam de usuários diferentes).
+  const [usuario, setUsuario] = useState("");
+  const [usuarioEditado, setUsuarioEditado] = useState(false);
   const [cpf, setCpf] = useState("");
   const [dataAdmissao, setDataAdmissao] = useState(hojeISO());
   const [obraId, setObraId] = useState("");
@@ -62,7 +65,8 @@ export default function NovoFuncionarioPage() {
   }
 
   const valido = nome.trim() !== "" && cargo.trim() !== "";
-  const acessoValido = !comAcesso || (email.trim() !== "" && modulos.length > 0 && senhaDoDono !== "");
+  const usuarioFinal = normalizarUsuarioLogin(usuarioEditado ? usuario : sugerirUsuarioLogin(nome));
+  const acessoValido = !comAcesso || (usuarioFinal.length >= 2 && modulos.length > 0 && senhaDoDono !== "");
 
   async function salvar() {
     if (!valido || !acessoValido) return;
@@ -80,7 +84,7 @@ export default function NovoFuncionarioPage() {
     };
     try {
       if (comAcesso) {
-        const r = await criarFuncionarioComAcesso(dados, { modulos, senhaDoDono });
+        const r = await criarFuncionarioComAcesso(dados, { modulos, senhaDoDono, usuario: usuarioFinal });
         if (!r.ok) {
           setErro(r.mensagem);
           return;
@@ -107,15 +111,17 @@ export default function NovoFuncionarioPage() {
         <Card className="flex flex-col gap-3">
           <p className="font-medium text-success">Passe estes dados para {acesso.nome} entrar no sistema</p>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm text-foreground">
-            <dt className="text-muted">E-mail</dt>
-            <dd className="break-all font-medium">{acesso.email}</dd>
+            <dt className="text-muted">Empresa</dt>
+            <dd className="break-words font-medium">{acesso.empresa}</dd>
+            <dt className="text-muted">Usuário</dt>
+            <dd className="font-mono font-medium">{acesso.usuario}</dd>
             <dt className="text-muted">Senha inicial</dt>
             <dd className="font-mono font-medium">{acesso.senhaTemporaria}</dd>
             <dt className="text-muted">Acesso a</dt>
             <dd>{acesso.modulos.map(rotuloDoModulo).join(", ")}</dd>
           </dl>
           <p className="text-sm text-muted">
-            No primeiro acesso a pessoa é obrigada a escolher uma senha só dela. A senha inicial vale por {acesso.validadeDias} dias; depois disso é preciso
+            A pessoa só entra no sistema depois de escolher uma senha só dela. A senha inicial vale por {acesso.validadeDias} dias; depois disso é preciso
             redefinir o acesso em Configurações.
           </p>
           <Button onClick={() => router.push(`/funcionarios/${criado.funcionarioId}`)}>Ir para a ficha do funcionário</Button>
@@ -139,7 +145,7 @@ export default function NovoFuncionarioPage() {
           <Input label="Telefone" value={telefone} onChange={(e) => setTelefone(e.target.value)} />
           <Input label="CPF" value={cpf} onChange={(e) => setCpf(e.target.value)} />
         </div>
-        <Input label="E-mail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Input label="E-mail (opcional)" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         <div className="grid grid-cols-2 gap-3">
           <Input label="Data de admissão" type="date" value={dataAdmissao} onChange={(e) => setDataAdmissao(e.target.value)} />
           <Input label="Salário (R$, opcional)" inputMode="decimal" value={salario} onChange={(e) => setSalario(e.target.value)} />
@@ -161,16 +167,29 @@ export default function NovoFuncionarioPage() {
               <input type="checkbox" checked={comAcesso} onChange={(e) => setComAcesso(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[var(--color-primary)]" />
               <span>
                 <span className="block font-medium">Dar acesso ao sistema a este funcionário</span>
-                <span className="block text-xs text-muted">Ele entra com o e-mail acima e só vê os módulos que você marcar.</span>
+                <span className="block text-xs text-muted">Ele entra com o nome da empresa, o usuário e a senha, e só vê os módulos que você marcar.</span>
               </span>
             </label>
             {comAcesso && (
               <>
                 <div role="note" className="rounded-lg border border-warning/40 bg-warning-bg px-3 py-2 text-sm text-warning">
-                  A senha inicial é <strong className="font-mono">{SENHA_INICIAL}</strong>. No primeiro acesso a pessoa é <strong>obrigada a trocá-la</strong>, e ela vale
-                  por {VALIDADE_DIAS} dias. Avise o funcionário para entrar logo.
+                  A senha inicial começa com <strong className="font-mono">1234</strong> e aparece só depois de salvar. A pessoa <strong>só entra no sistema depois de
+                  trocá-la</strong>, e a inicial vale por {VALIDADE_DIAS} dias. Avise o funcionário para entrar logo.
                 </div>
-                {!email.trim() && <p className="text-xs text-danger">Informe o e-mail do funcionário: é o login dele.</p>}
+                <div>
+                  <Input
+                    label="Usuário de entrada"
+                    value={usuarioEditado ? usuario : sugerirUsuarioLogin(nome)}
+                    onChange={(e) => {
+                      setUsuarioEditado(true);
+                      setUsuario(e.target.value);
+                    }}
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    maxLength={30}
+                  />
+                  <p className="mt-1 text-xs text-muted">O primeiro nome, sem acento. Se já houver alguém com o mesmo usuário na empresa, escolha outro (ex.: joaos).</p>
+                </div>
                 <SeletorModulos disponiveis={disponiveis} selecionados={modulos} aoMudar={setModulos} desabilitado={salvando} />
                 <Input
                   label="Sua senha (para confirmar)"

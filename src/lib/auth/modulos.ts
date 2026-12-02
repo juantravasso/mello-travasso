@@ -28,6 +28,7 @@ export const MODULOS = [
   { chave: "estoque", rotulo: "Estoque", descricao: "Produtos, saldos e movimentações.", recurso: "gestao", rota: "/estoque", prefixos: ["/estoque", "/custos-produtos"] },
   { chave: "funcionarios", rotulo: "Funcionários", descricao: "Cadastro de funcionários e alocação em projetos.", recurso: "gestao", rota: "/funcionarios", prefixos: ["/funcionarios"] },
   { chave: "fornecedores", rotulo: "Fornecedores", descricao: "Cadastro de fornecedores.", recurso: "gestao", rota: "/fornecedores", prefixos: ["/fornecedores"] },
+  { chave: "clientes", rotulo: "Clientes", descricao: "Cadastro de clientes.", recurso: "gestao", rota: "/clientes", prefixos: ["/clientes"] },
   { chave: "rede", rotulo: "Elo Profissionais", descricao: "Perfil público, avaliações e indicações.", recurso: "rede", rota: "/minha-rede", prefixos: ["/minha-rede"] },
 ] as const satisfies readonly DefinicaoModulo[];
 
@@ -71,6 +72,9 @@ export const ACESSO = {
   /** Criar um fornecedor na hora de lançar uma conta ou ler um comprovante. */
   fornecedoresCriar: ["fornecedores", "contas_pagar", "captura"],
   fornecedoresAlterar: ["fornecedores"],
+  clientesLer: ["clientes", "contas_receber", "projetos"],
+  clientesCriar: ["clientes", "contas_receber"],
+  clientesAlterar: ["clientes"],
   funcionariosLer: ["funcionarios", "projetos"],
   funcionariosEscrever: ["funcionarios"],
   catalogoLer: ["contas_pagar", "contas_receber", "captura", "dashboard"],
@@ -117,7 +121,7 @@ export function moduloDaRota(pathname: string): ModuloDaRota {
   return null;
 }
 
-const MODULOS_DO_CADASTRO: readonly ModuloChave[] = ["projetos", "funcionarios", "fornecedores"];
+const MODULOS_DO_CADASTRO: readonly ModuloChave[] = ["projetos", "funcionarios", "fornecedores", "clientes"];
 
 export function podeAcessarRota(pessoa: AcessoDaPessoa, pathname: string): boolean {
   const modulo = moduloDaRota(pathname);

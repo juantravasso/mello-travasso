@@ -24,7 +24,8 @@ export const criarContaSchema = z
     cidade: z.string().trim().max(100, "A cidade pode ter no máximo 100 letras").optional(),
     estado: z.string().trim().max(2, "Use a sigla do estado, com 2 letras (ex.: RJ)").optional(),
     nomeUsuario: z.string().trim().min(1, "Informe o seu nome").max(160, "O nome pode ter no máximo 160 letras"),
-    email: emailSchema,
+    // Opcional: sem e-mail a conta funciona, mas a senha só se recupera com ajuda do suporte.
+    email: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), emailSchema.optional()),
     senha: senhaSchema,
     /** "teste": período de teste com todos os módulos. "rede": só a rede profissional, grátis. */
     modo: z.enum(["teste", "rede"]).default("teste"),

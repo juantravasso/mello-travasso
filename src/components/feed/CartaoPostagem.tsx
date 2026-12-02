@@ -6,6 +6,7 @@ import { Lightbox } from "@/components/ui/Lightbox";
 import { AvatarIniciais } from "@/components/rede/AvatarIniciais";
 import { IconeComentar, IconeCurtir } from "@/components/layout/icones";
 import { Button } from "@/components/ui/Button";
+import { Select } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
 import { cn } from "@/lib/cn";
 import { tempoRelativo } from "@/lib/feed";
@@ -198,20 +199,13 @@ export function CartaoPostagem({
 
       {denunciando && (
         <div className="mt-3 flex flex-col gap-3 rounded-lg border border-border bg-surface p-3">
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="font-medium text-foreground">Motivo</span>
-            <select
-              value={motivo}
-              onChange={(e) => setMotivo(e.target.value as typeof motivo)}
-              className="h-10 rounded-lg border border-border bg-surface px-3 text-base text-foreground"
-            >
-              {MOTIVOS.map((m) => (
-                <option key={m.chave} value={m.chave}>
-                  {m.rotulo}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Select label="Motivo" value={motivo} onChange={(e) => setMotivo(e.target.value as typeof motivo)}>
+            {MOTIVOS.map((m) => (
+              <option key={m.chave} value={m.chave}>
+                {m.rotulo}
+              </option>
+            ))}
+          </Select>
           <Textarea label="O que está errado?" value={descricao} onChange={(e) => setDescricao(e.target.value)} maxLength={1000} />
           <div className="flex gap-2">
             <Button tamanho="sm" onClick={enviarDenuncia} disabled={pendente || descricao.trim().length < 10}>

@@ -15,7 +15,9 @@ export type SituacaoUsuarioEmpresa =
 export interface UsuarioEmpresaItem {
   id: string;
   nome: string;
-  email: string;
+  /** Nome de entrada (usuário). */
+  usuario?: string;
+  email?: string;
   papel: "dono" | "membro";
   /** Módulos que a pessoa usa: o dono tem todos; o membro, os que foram liberados. */
   modulos: ModuloChave[];
@@ -39,7 +41,10 @@ export interface AcessoTemporario {
   /** Id do usuário criado (para ligar à ficha do funcionário). */
   usuarioId?: string;
   nome: string;
-  email: string;
+  /** Como a pessoa entra: nome da empresa + este usuário + a senha temporária. */
+  empresa: string;
+  usuario: string;
+  email?: string;
   senhaTemporaria: string;
   validadeDias: number;
   modulos: ModuloChave[];

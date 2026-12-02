@@ -106,7 +106,7 @@ export async function obterPainelCicloDeVida(): Promise<ResultadoAction<PainelCi
       onboarding,
       emails: {
         porStatus: Object.fromEntries(porStatusBruto.map((l) => [l.status, l._count._all])),
-        falhas: falhasBrutas.map((f) => ({ id: f.id, campanha: f.campanha, destino: ocultarEmail(f.usuario.email), tentativas: f.tentativas, erro: f.ultimoErro, criadoEm: f.criadoEm })),
+        falhas: falhasBrutas.map((f) => ({ id: f.id, campanha: f.campanha, destino: ocultarEmail(f.usuario.email ?? ""), tentativas: f.tentativas, erro: f.ultimoErro, criadoEm: f.criadoEm })),
       },
     };
   });

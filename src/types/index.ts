@@ -25,3 +25,4 @@ export * from "./onboarding";
 export * from "./metricas";
 export * from "./planosComerciais";
 export * from "./feed";
+export * from "./cliente";

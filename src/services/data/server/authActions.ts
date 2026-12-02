@@ -9,13 +9,16 @@ import { criarSessao, apagarSessaoAtual, apagarOutrasSessoes, limparSessoesExpir
 import { exigirSessaoAction, obterRecursosDaEmpresa } from "@/lib/auth/dal";
 import { calcularFimDoTeste } from "@/lib/auth/plano";
 import { verificarLimite, extrairIpConfiavel, limparLimitesExpirados } from "@/lib/auth/limite";
-import { entrarSchema, trocarSenhaSchema } from "@/lib/validacao/auth";
+import { z } from "zod";
+import { emailSchema, entrarSchema, trocarSenhaSchema } from "@/lib/validacao/auth";
 import { criarContaSchema } from "@/lib/validacao/cadastro";
 import { normalizarDocumento } from "@/lib/documento";
+import { normalizarNomeDeEmpresa, normalizarUsuarioLogin, pareceEmail, sugerirUsuarioLogin, TAMANHO_MINIMO_USUARIO } from "@/lib/auth/usuarioLogin";
 import { normalizarModulos, primeiraRotaPermitida, TODOS_OS_MODULOS } from "@/lib/auth/modulos";
 import { MARCA } from "@/lib/marca";
 import { VERSAO_TERMOS_ATUAL } from "@/lib/termos";
 import type { ResultadoAction } from "@/types";
+import { acharUsuariosParaEntrar } from "./loginCore.server";
 import { emitirConfirmacaoDeEmail } from "./emailConfirmacao.server";
 import { resolverEmpresaConvidante } from "./conviteCore.server";
 import { obterConfigCiclo } from "./cicloDeVidaCore.server";
@@ -26,7 +29,7 @@ import { registrarEvento, registrarEventoSeguro } from "./eventosCore.server";
 const MENSAGEM_CADASTRO_DUPLICADO = "Já existe uma conta com este e-mail ou com este CPF/CNPJ. Se for a sua, entre na conta ou recupere a senha.";
 const LIMITE_CADASTROS_POR_HORA = 5;
 
-const MENSAGEM_LOGIN_INVALIDO = "E-mail ou senha incorretos.";
+const MENSAGEM_LOGIN_INVALIDO = "Empresa, usuário ou senha incorretos.";
 const MENSAGEM_BLOQUEADO = "Muitas tentativas. Tente de novo em 15 minutos.";
 const MENSAGEM_CONTA_BLOQUEADA = `Esta conta está bloqueada. Fale com o suporte: ${MARCA.emailContato}.`;
 const MAX_FALHAS = 5;
@@ -43,9 +46,11 @@ async function obterIp(): Promise<string> {
 export async function entrar(input: unknown): Promise<ResultadoAction<{ redirecionarPara: string; trocaObrigatoria: boolean }>> {
   const parsed = entrarSchema.safeParse(input);
   if (!parsed.success) {
-    return { ok: false, erro: "VALIDACAO", mensagem: "Preencha e-mail e senha.", campos: formatarErrosZod(parsed) };
+    return { ok: false, erro: "VALIDACAO", mensagem: "Preencha empresa, usuário e senha.", campos: formatarErrosZod(parsed) };
   }
-  const { email, senha } = parsed.data;
+  const { empresa: empresaDigitada, usuario: usuarioDigitado, senha } = parsed.data;
+  const porEmail = pareceEmail(usuarioDigitado);
+  const chaveConta = porEmail ? usuarioDigitado.trim().toLowerCase() : `${normalizarNomeDeEmpresa(empresaDigitada ?? "")}:${normalizarUsuarioLogin(usuarioDigitado)}`;
   const ip = await obterIp();
 
   // Limpeza oportunista (PRD §7, LGPD/Retenção) — não é um job agendado, só
@@ -56,45 +61,54 @@ export async function entrar(input: unknown): Promise<ResultadoAction<{ redireci
     await Promise.all([limparSessoesExpiradas(), limparLimitesExpirados()]);
   }
 
-  const limitePorConta = await verificarLimite(`login:${email}:${ip}`, MAX_FALHAS, 60_000);
+  const limitePorConta = await verificarLimite(`login:${chaveConta}:${ip}`, MAX_FALHAS, 60_000);
   const limitePorIp = await verificarLimite(`login:ip:${ip}`, 20, 60_000);
   if (!limitePorConta.permitido || !limitePorIp.permitido) {
     return { ok: false, erro: "LIMITE", mensagem: MENSAGEM_BLOQUEADO };
   }
 
-  const usuario = await prisma.usuario.findUnique({ where: { email } });
+  const candidatos = await acharUsuariosParaEntrar(empresaDigitada, usuarioDigitado);
 
-  if (!usuario) {
+  if (candidatos.length === 0) {
     await verificarSenhaFicticia(senha);
     return { ok: false, erro: "VALIDACAO", mensagem: MENSAGEM_LOGIN_INVALIDO };
   }
 
-  if (usuario.bloqueadoAte && new Date(usuario.bloqueadoAte).getTime() > Date.now()) {
+  // Duas empresas podem ter o mesmo nome: vale quem tem a senha certa. Conta travada não é testada.
+  const livres = candidatos.filter((c) => !(c.bloqueadoAte && new Date(c.bloqueadoAte).getTime() > Date.now()));
+  if (livres.length === 0) {
     await verificarSenhaFicticia(senha);
     return { ok: false, erro: "LIMITE", mensagem: MENSAGEM_BLOQUEADO };
   }
+  let usuario: (typeof livres)[number] | null = null;
+  for (const candidato of livres) {
+    if (await verificarSenha(senha, candidato.senhaHash)) {
+      usuario = candidato;
+      break;
+    }
+  }
 
-  const senhaOk = await verificarSenha(senha, usuario.senhaHash);
-
-  if (!senhaOk) {
+  if (!usuario) {
     // RF-10: "5 falhas em 15 min". Sem uma janela, falhas antigas nunca
     // expirariam sozinhas — ultimaFalhaLoginEm (só gravado aqui, nunca em
     // login OK ou troca de senha) marca a última falha: se ela é mais antiga
     // que 15 min, a série reinicia em 1 em vez de continuar somando.
-    const ultimaFalhaDentroDaJanela = usuario.ultimaFalhaLoginEm
-      ? Date.now() - new Date(usuario.ultimaFalhaLoginEm).getTime() < BLOQUEIO_MS
-      : false;
-    const novasFalhas = ultimaFalhaDentroDaJanela ? usuario.falhasLogin + 1 : 1;
-    const bloqueadoAte = novasFalhas >= MAX_FALHAS ? new Date(Date.now() + BLOQUEIO_MS).toISOString() : null;
-    const agora = isoAgora();
-    await prisma.usuario.update({
-      where: { id: usuario.id },
-      data: { falhasLogin: bloqueadoAte ? 0 : novasFalhas, bloqueadoAte, ultimaFalhaLoginEm: agora, atualizadoEm: agora },
-    });
+    let bloqueou = false;
+    for (const candidato of livres) {
+      const ultimaFalhaDentroDaJanela = candidato.ultimaFalhaLoginEm ? Date.now() - new Date(candidato.ultimaFalhaLoginEm).getTime() < BLOQUEIO_MS : false;
+      const novasFalhas = ultimaFalhaDentroDaJanela ? candidato.falhasLogin + 1 : 1;
+      const bloqueadoAte = novasFalhas >= MAX_FALHAS ? new Date(Date.now() + BLOQUEIO_MS).toISOString() : null;
+      if (bloqueadoAte) bloqueou = true;
+      const agora = isoAgora();
+      await prisma.usuario.update({
+        where: { id: candidato.id },
+        data: { falhasLogin: bloqueadoAte ? 0 : novasFalhas, bloqueadoAte, ultimaFalhaLoginEm: agora, atualizadoEm: agora },
+      });
+    }
     return {
       ok: false,
-      erro: bloqueadoAte ? "LIMITE" : "VALIDACAO",
-      mensagem: bloqueadoAte ? MENSAGEM_BLOQUEADO : MENSAGEM_LOGIN_INVALIDO,
+      erro: bloqueou ? "LIMITE" : "VALIDACAO",
+      mensagem: bloqueou ? MENSAGEM_BLOQUEADO : MENSAGEM_LOGIN_INVALIDO,
     };
   }
 
@@ -120,6 +134,8 @@ export async function entrar(input: unknown): Promise<ResultadoAction<{ redireci
     where: { id: usuario.id },
     data: { falhasLogin: 0, bloqueadoAte: null, atualizadoEm: isoAgora() },
   });
+  // Um login por vez: entrar derruba as sessões que a pessoa tinha em outros aparelhos ou navegadores.
+  await prisma.sessao.deleteMany({ where: { usuarioId: usuario.id } });
   await criarSessao(usuario.id);
   // Primeiro acesso de verdade (funcionário que entra pela primeira vez com a senha temporária, por exemplo). A chave única
   // faz os logins seguintes não contarem de novo.
@@ -230,7 +246,7 @@ export async function criarConta(
   // corrida — isto aqui só cobre o caso comum, sem tempo desigual.
   const [documentoExistente, emailExistente] = await Promise.all([
     prisma.empresa.findUnique({ where: { documento: documentoNormalizado }, select: { id: true } }),
-    prisma.usuario.findUnique({ where: { email: dadosForm.email }, select: { id: true } }),
+    dadosForm.email ? prisma.usuario.findUnique({ where: { email: dadosForm.email }, select: { id: true } }) : Promise.resolve(null),
   ]);
   if (documentoExistente || emailExistente) {
     return { ok: false, erro: "VALIDACAO", mensagem: MENSAGEM_CADASTRO_DUPLICADO };
@@ -279,6 +295,8 @@ export async function criarConta(
           empresaId: empresa.id,
           nome: dadosForm.nomeUsuario,
           email: dadosForm.email,
+          // O dono entra por empresa + usuário: o primeiro nome dele (único na empresa, que acabou de nascer).
+          usuarioLogin: sugerirUsuarioLogin(dadosForm.nomeUsuario) || "dono",
           senhaHash,
           papel: "dono",
           criadoEm: agora,
@@ -298,12 +316,14 @@ export async function criarConta(
     await criarSessao(resultado.id);
     // Confirmação de e-mail depois da resposta: o tempo do envio não pode distinguir "conta criada"
     // de "cadastro duplicado" (que responde sem enviar). Falha de envio não derruba o cadastro: há reenvio no app.
-    const paraConfirmar = { id: resultado.id, nome: resultado.nome, email: resultado.email };
-    after(() =>
-      emitirConfirmacaoDeEmail(paraConfirmar).catch((e) => {
-        console.error("[auth] falha ao emitir confirmação de e-mail:", e instanceof Error ? e.name : "erro");
-      }),
-    );
+    if (resultado.email) {
+      const paraConfirmar = { id: resultado.id, nome: resultado.nome, email: resultado.email };
+      after(() =>
+        emitirConfirmacaoDeEmail(paraConfirmar).catch((e) => {
+          console.error("[auth] falha ao emitir confirmação de e-mail:", e instanceof Error ? e.name : "erro");
+        }),
+      );
+    }
     return {
       ok: true,
       dados: { redirecionarPara: "/minha-rede/perfil", trocaObrigatoria: false },
@@ -316,6 +336,66 @@ export async function criarConta(
     }
     throw erro;
   }
+}
+
+const atualizarContaSchema = z
+  .object({
+    nome: z.string().trim().min(3, "Informe o nome e o sobrenome").max(160, "Nome muito longo"),
+    usuario: z
+      .string()
+      .trim()
+      .transform(normalizarUsuarioLogin)
+      .refine((u) => u.length >= TAMANHO_MINIMO_USUARIO, `O usuário precisa ter ao menos ${TAMANHO_MINIMO_USUARIO} letras ou números`),
+    // Vazio tira o e-mail da conta.
+    email: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), emailSchema.optional()),
+    senhaAtual: z.string().min(1, "Informe a sua senha para confirmar").max(128),
+  })
+  .strict();
+
+/**
+ * A própria pessoa muda nome, usuário de entrada e e-mail (ou tira o e-mail). Pede a senha atual: o usuário e o e-mail são
+ * o caminho de entrada e de recuperação da conta. Trocar o e-mail exige confirmar o novo endereço de novo.
+ */
+export async function atualizarMinhaConta(input: unknown): Promise<ResultadoAction<{ emailParaConfirmar: boolean }>> {
+  const sessao = await exigirSessaoAction();
+  const parsed = atualizarContaSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, erro: "VALIDACAO", mensagem: parsed.error.issues[0]?.message ?? "Confira os dados.", campos: formatarErrosZod(parsed) };
+  }
+  const { nome, usuario, email, senhaAtual } = parsed.data;
+
+  const limite = await verificarLimite(`conta-editar:${sessao.usuarioId}`, 10, 60 * 60 * 1000);
+  if (!limite.permitido) return { ok: false, erro: "LIMITE", mensagem: "Muitas tentativas. Tente de novo mais tarde." };
+
+  const atual = await prisma.usuario.findUnique({ where: { id: sessao.usuarioId } });
+  if (!atual || !(await verificarSenha(senhaAtual, atual.senhaHash))) {
+    return { ok: false, erro: "VALIDACAO", mensagem: "Senha incorreta.", campos: { senhaAtual: "Senha incorreta." } };
+  }
+
+  if (usuario !== atual.usuarioLogin) {
+    const repetido = await prisma.usuario.findFirst({ where: { empresaId: atual.empresaId, usuarioLogin: usuario, NOT: { id: atual.id } }, select: { id: true } });
+    if (repetido) {
+      const mensagem = `Já existe alguém com o usuário "${usuario}" nesta empresa. Escolha outro.`;
+      return { ok: false, erro: "VALIDACAO", mensagem, campos: { usuario: mensagem } };
+    }
+  }
+  const emailMudou = (email ?? null) !== atual.email;
+  try {
+    await prisma.usuario.update({
+      where: { id: atual.id },
+      data: { nome, usuarioLogin: usuario, email: email ?? null, ...(emailMudou ? { emailConfirmadoEm: null } : {}), atualizadoEm: isoAgora() },
+    });
+  } catch (erro) {
+    if (erro instanceof Prisma.PrismaClientKnownRequestError && erro.code === "P2002") {
+      return { ok: false, erro: "VALIDACAO", mensagem: "Não foi possível usar estes dados. Tente outro usuário ou e-mail.", campos: { email: "Tente outro e-mail." } };
+    }
+    throw erro;
+  }
+  if (emailMudou && email) {
+    const paraConfirmar = { id: atual.id, nome, email };
+    after(() => emitirConfirmacaoDeEmail(paraConfirmar).catch(() => undefined));
+  }
+  return { ok: true, dados: { emailParaConfirmar: emailMudou && Boolean(email) } };
 }
 
 function formatarErrosZod(parsed: { success: false; error: { issues: { path: PropertyKey[]; message: string }[] } }) {

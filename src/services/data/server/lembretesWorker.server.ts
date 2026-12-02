@@ -305,6 +305,10 @@ async function enviarEntregas(
         continue;
       }
 
+      if (!destino.email) {
+        await registrarFalha(entrega, agora, "usuário sem e-mail", r);
+        continue;
+      }
       const mensagem = montarEmailLembrete({ ...dados, link });
       // A chave de idempotência (a entrega) faz o provedor descartar um reenvio causado por queda entre o envio e o registro.
       const aceito = await enviar({ para: destino.email, ...mensagem, chaveIdempotencia: `lembrete-${entrega.id}` });

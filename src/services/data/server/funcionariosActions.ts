@@ -1,6 +1,7 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
+import { sugerirUsuarioLogin } from "@/lib/auth/usuarioLogin";
 import { exigirGestaoEscritaAction, exigirGestaoAction } from "@/lib/auth/dal";
 import { ACESSO } from "@/lib/auth/modulos";
 import { novoFuncionarioSchema, atualizarFuncionarioSchema, statusFuncionarioSchema } from "@/lib/validacao/funcionarios";
@@ -117,27 +118,26 @@ export async function definirStatusFuncionario(id: string, status: StatusFuncion
 }
 
 /**
- * Cadastra o funcionário e, junto, o acesso dele ao sistema: login pelo e-mail dele, senha inicial "mudar1234" (a pessoa é
- * obrigada a trocar no primeiro acesso, e ela deixa de valer sozinha em poucos dias) e os módulos escolhidos. Só o dono
+ * Cadastra o funcionário e, junto, o acesso dele ao sistema: login por empresa + usuário (o primeiro nome, único na empresa), senha inicial "1234…"
+ * sorteada (a pessoa só entra no sistema depois de trocá-la, e ela deixa de valer sozinha em poucos dias) e os módulos escolhidos. Só o dono
  * cria acesso, confirmando a própria senha. Se a ficha não puder ser gravada, o acesso recém-criado é desfeito.
  */
 export async function criarFuncionarioComAcesso(
   input: NovoFuncionarioInput,
-  acesso: { modulos: ModuloChave[]; senhaDoDono: string },
+  acesso: { modulos: ModuloChave[]; senhaDoDono: string; usuario?: string },
 ): Promise<ResultadoAction<{ funcionario: Funcionario; acesso: AcessoTemporario }>> {
   return executar(async () => {
     const sessao = await exigirGestaoEscritaAction(...ACESSO.funcionariosEscrever);
     if (sessao.papel !== "dono") throw new ErroDeNegocio("Só o dono da empresa dá acesso ao sistema.");
     const parsed = novoFuncionarioSchema.safeParse(input);
     if (!parsed.success) throw new ErroDeNegocio(parsed.error.issues[0]?.message ?? "Dados inválidos.");
-    if (!parsed.data.email) throw new ErroDeNegocio("Informe o e-mail do funcionário: é com ele que a pessoa vai entrar.");
     if (parsed.data.obraId) {
       const obra = await prisma.obra.findFirst({ where: { id: parsed.data.obraId, empresaId: sessao.empresaId } });
       if (!obra) throw new ErroDeNegocio("Projeto não encontrado.");
     }
 
     const ctx = { usuarioId: sessao.usuarioId, empresaId: sessao.empresaId };
-    const criado = await usuarios.criar(ctx, { nome: parsed.data.nome, email: parsed.data.email, modulos: acesso.modulos }, acesso.senhaDoDono);
+    const criado = await usuarios.criar(ctx, { nome: parsed.data.nome, usuario: acesso.usuario ?? sugerirUsuarioLogin(parsed.data.nome), email: parsed.data.email, modulos: acesso.modulos }, acesso.senhaDoDono);
     const agora = new Date().toISOString();
     try {
       const registro = await prisma.funcionario.create({

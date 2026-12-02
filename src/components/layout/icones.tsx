@@ -80,6 +80,14 @@ export const IconeFornecedor = (p: SVGProps<SVGSVGElement>) => (
   </Base>
 );
 
+export const IconeCliente = (p: SVGProps<SVGSVGElement>) => (
+  <Base {...p}>
+    <circle cx="12" cy="8" r="3.5" />
+    <path d="M5 20c0-3.9 3.1-6.5 7-6.5s7 2.6 7 6.5" />
+    <path d="M18.5 4.5l1 1 2-2" />
+  </Base>
+);
+
 export const IconeConfig = (p: SVGProps<SVGSVGElement>) => (
   <Base {...p}>
     <circle cx="12" cy="12" r="3" />

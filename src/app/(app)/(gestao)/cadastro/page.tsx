@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { ObrasLista } from "@/components/obras/ObrasLista";
 import { FuncionariosLista } from "@/components/funcionarios/FuncionariosLista";
+import { ClientesLista } from "@/components/clientes/ClientesLista";
 import { FornecedoresLista } from "@/components/fornecedores/FornecedoresLista";
 import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -11,14 +12,15 @@ import { useAcesso } from "@/components/layout/AcessoContext";
 import { useStatusPlano } from "@/components/layout/StatusPlanoContext";
 import { cn } from "@/lib/cn";
 
-type Aba = "obras" | "funcionarios" | "fornecedores";
+type Aba = "obras" | "funcionarios" | "clientes" | "fornecedores";
 
 // Cada aba é um módulo: o funcionário só vê as abas que o dono liberou.
-const MODULO_DA_ABA = { obras: "projetos", funcionarios: "funcionarios", fornecedores: "fornecedores" } as const;
+const MODULO_DA_ABA = { obras: "projetos", funcionarios: "funcionarios", clientes: "clientes", fornecedores: "fornecedores" } as const;
 
 const rotulos: Record<Aba, string> = {
   obras: "Projetos",
   funcionarios: "Funcionários",
+  clientes: "Clientes",
   fornecedores: "Fornecedores",
 };
 
@@ -37,7 +39,7 @@ export default function CadastroPage() {
   const [escolhida, setAba] = useState<Aba>("obras");
   const { somenteLeitura } = useStatusPlano();
   const { pode } = useAcesso();
-  const abas = (["obras", "funcionarios", "fornecedores"] as const).filter((a) => pode(MODULO_DA_ABA[a]));
+  const abas = (["obras", "funcionarios", "clientes", "fornecedores"] as const).filter((a) => pode(MODULO_DA_ABA[a]));
   const aba: Aba = abas.includes(escolhida) ? escolhida : (abas[0] ?? "obras");
 
   return (
@@ -45,7 +47,7 @@ export default function CadastroPage() {
       <PageHeader
         titulo="Cadastro"
         acao={
-          aba === "fornecedores" ? undefined : somenteLeitura ? (
+          aba === "fornecedores" || aba === "clientes" ? undefined : somenteLeitura ? (
             <Button tamanho="sm" disabled title="Somente leitura: seu teste ou assinatura não está ativo. Os dados continuam disponíveis para consulta.">
               {rotulosNovo[aba]}
             </Button>
@@ -75,6 +77,7 @@ export default function CadastroPage() {
 
       {aba === "obras" && <ObrasLista />}
       {aba === "funcionarios" && <FuncionariosLista />}
+      {aba === "clientes" && <ClientesLista />}
       {aba === "fornecedores" && <FornecedoresLista />}
     </div>
   );

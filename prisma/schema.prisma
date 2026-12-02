@@ -150,6 +150,55 @@ model Fornecedor {
   @@index([documento])
 }
 
+/// Cadastro de clientes da empresa (quem contrata e paga os projetos). Documento (CPF/CNPJ, só dígitos) é obrigatório
+/// e único por empresa; o código é sequencial por empresa e nunca é reaproveitado.
+model Cliente {
+  id                    String  @id @default(uuid())
+  empresaId             String
+  empresa               Empresa @relation(fields: [empresaId], references: [id])
+  codigo                Int
+  /// AAAA-MM-DD
+  dataCadastro          String
+  /// "pf" | "pj" (deduzido do documento)
+  tipoPessoa            String
+  documento             String
+  razaoSocial           String
+  nomeFantasia          String?
+  /// AAAA-MM-DD
+  aniversario           String?
+  /// "contribuinte" | "isento" | "nao_contribuinte"
+  indicativoIE          String?
+  inscricaoEstadual     String?
+  inscricaoMunicipal    String?
+  unidadeNegocio        String?
+  /// "BRL" | "USD" | "EUR"
+  moeda                 String  @default("BRL")
+  contato               String?
+  grupo                 String?
+  conceito              String?
+  cep                   String?
+  logradouro            String?
+  numero                String?
+  complemento           String?
+  bairro                String?
+  cidade                String?
+  estado                String?
+  referencia            String?
+  telefone              String?
+  fax                   String?
+  email                 String?
+  /// "diversos" | "financeiro" | "cobranca" | "nfe"
+  tipoEmail             String?
+  recebeEmailAutomatico Boolean @default(true)
+  observacao            String?
+  criadoEm              String
+  atualizadoEm          String
+
+  @@unique([empresaId, codigo])
+  @@unique([empresaId, documento])
+  @@index([empresaId, razaoSocial])
+}
+
 model ItemProduto {
   id                String          @id @default(uuid())
   empresaId         String
@@ -308,6 +357,7 @@ model Empresa {
   obras                         Obra[]
   contas                        ContaFinanceira[]
   fornecedores                  Fornecedor[]
+  clientes                      Cliente[]
   itensProduto                  ItemProduto[]
   funcionarios                  Funcionario[]
   categoriasPersonalizadas      CategoriaPersonalizada[]
@@ -435,8 +485,10 @@ model Usuario {
   empresaId                String
   empresa                  Empresa            @relation(fields: [empresaId], references: [id])
   nome                     String
-  /// Normalizado em minúsculas antes de gravar/comparar.
-  email                    String             @unique
+  /// Opcional: quem não tem e-mail entra por empresa + usuário e não recupera a senha sozinho. Normalizado em minúsculas.
+  email                    String?            @unique
+  /// Nome de entrada (primeiro nome, sem acento nem espaço), único dentro da empresa. Null só em linhas antigas de teste.
+  usuarioLogin             String?
   senhaHash                String
   papel                    PapelDb            @default(dono)
   trocarSenha              Boolean            @default(false)
@@ -490,6 +542,7 @@ model Usuario {
   entregasLembrete           EntregaLembrete[]
   notificacoes               Notificacao[]
 
+  @@unique([empresaId, usuarioLogin])
   @@index([empresaId])
 }
 

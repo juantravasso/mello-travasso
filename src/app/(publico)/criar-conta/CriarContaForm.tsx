@@ -262,7 +262,13 @@ export function CriarContaForm({ codigoConvite, comoIndicacao, diasDeTeste }: { 
 
       {pj && <Input id="nomeUsuario" name="nomeUsuario" label="Seu nome (responsável pela conta)" autoComplete="name" value={nomeUsuario} onChange={(e) => setNomeUsuario(e.target.value)} erro={campos.nomeUsuario} required />}
 
-      <Input id="email" name="email" type="email" label="E-mail" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} erro={campos.email} required />
+      <div className="flex flex-col gap-1">
+        <Input id="email" name="email" type="email" label="E-mail (opcional)" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} erro={campos.email} />
+        <p className="text-xs text-muted">
+          Para entrar você usa o nome da empresa, o seu primeiro nome e a senha. Com e-mail, você recupera a senha sozinho e recebe os avisos da conta. Dá para
+          cadastrar depois em Configurações.
+        </p>
+      </div>
 
       <div className="flex flex-col gap-1">
         <Input

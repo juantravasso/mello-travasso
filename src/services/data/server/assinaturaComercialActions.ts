@@ -10,6 +10,12 @@ import type { ResultadoAction } from "@/types";
 import { confirmarPagamentoUnico, gravarReferenciaExterna, liberarReserva, reservarVaga } from "./assinaturaComercialCore.server";
 import { ErroDeNegocio, executar } from "./resultado.server";
 
+/** O Mercado Pago exige o e-mail de quem paga: quem entra sem e-mail precisa cadastrar um antes de assinar. */
+function emailDoPagador(email: string | null): string {
+  if (!email) throw new ErroDeNegocio("Para contratar um plano, cadastre um e-mail em Configurações: o Mercado Pago pede um e-mail de quem paga.");
+  return email;
+}
+
 // Início do checkout real: mensal no cartão = assinatura recorrente (preapproval); anual no cartão = Checkout Pro, em
 // até 12x com os juros do cartão; Pix (mensal ou anual) = pagamento único com QR dentro do site. A confirmação (ativar
 // o plano, ocupar vaga) só acontece pelo Mercado Pago, via webhook ou conferindo o pagamento com ele — nunca por um
@@ -51,7 +57,7 @@ export async function iniciarAssinaturaMensal(chaveEntrada: unknown): Promise<Re
         motivo: `Assinatura ${plano.nome} — Elo Negócios`,
         externalReference: reserva.id,
         valorCentavos: reserva.valorCentavos,
-        payerEmail: sessao.email,
+        payerEmail: emailDoPagador(sessao.email),
         backUrl: `${urlDoSite()}/planos`,
         chaveIdempotencia: reserva.id,
       });
@@ -79,7 +85,7 @@ export async function iniciarPagamentoAnual(chaveEntrada: unknown): Promise<Resu
         titulo: `Plano anual ${plano.nome} — Elo Negócios`,
         externalReference: reserva.id,
         valorCentavos: reserva.valorCentavos,
-        payerEmail: sessao.email,
+        payerEmail: emailDoPagador(sessao.email),
         backUrls: { success: `${urlDoSite()}/planos`, failure: `${urlDoSite()}/planos`, pending: `${urlDoSite()}/planos` },
         chaveIdempotencia: reserva.id,
       });
@@ -121,7 +127,7 @@ export async function iniciarPagamentoPix(chaveEntrada: unknown, cicloEntrada: u
         descricao: `Plano ${ciclo.data === "anual" ? "anual" : "mensal"} ${plano.nome} — Elo Negócios`,
         externalReference: reserva.id,
         valorCentavos: reserva.valorCentavos,
-        payerEmail: sessao.email,
+        payerEmail: emailDoPagador(sessao.email),
         expiraEm,
         chaveIdempotencia: reserva.id,
       });

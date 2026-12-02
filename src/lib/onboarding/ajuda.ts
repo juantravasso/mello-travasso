@@ -107,6 +107,16 @@ export const AJUDAS: Record<ModuloChave, ConteudoAjuda> = {
     exemplo: "Depósito de materiais Silva cadastrado uma vez: todas as notas dele, lidas pela captura, ficam ligadas ao mesmo cadastro.",
     acao: { rotulo: "Abrir fornecedores", href: "/fornecedores" },
   },
+  clientes: {
+    chave: "clientes",
+    titulo: "Clientes",
+    oQueE: "O cadastro de quem contrata e paga os seus projetos, com CPF ou CNPJ, endereço e contatos.",
+    problema: "Dados do cliente espalhados em conversas e planilhas, e o mesmo cliente escrito de jeitos diferentes.",
+    beneficios: ["O CNPJ preenche a razão social e o endereço sozinho, e o CEP preenche a rua.", "O CPF ou CNPJ é único: o mesmo cliente não entra duas vezes.", "A busca acha o cliente por nome, documento, telefone, cidade e mais."],
+    passos: ["Abra Clientes e clique em Novo cliente.", "Digite o CNPJ e saia do campo: buscamos os dados na Receita.", "Complete o que faltar e salve.", "Use a busca e os filtros para achar um cliente."],
+    exemplo: "Construtora Alfa cadastrada com o CNPJ: razão social, endereço e telefone vêm preenchidos, e você só confere.",
+    acao: { rotulo: "Abrir clientes", href: "/clientes" },
+  },
   rede: {
     chave: "rede",
     titulo: "Elo Profissionais",

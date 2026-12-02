@@ -37,7 +37,7 @@ export interface ContaFinanceira {
   id: string;
   tipo: TipoConta;
   /** Projeto da conta; numa nota rateada é o destino com a maior parte (veja `rateios`). */
-  obraId: string;
+  obraId?: string;
   valor: number;
   /** Presente só quando a nota foi dividida entre mais de um destino, ou foi para outro destino que não o projeto da conta. A soma é `valor`. */
   rateios?: RateioDaConta[];

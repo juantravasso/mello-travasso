@@ -10,6 +10,7 @@ import { PainelConfirmacao } from "@/components/admin/PainelConfirmacao";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { EnviarAcessoWhatsapp } from "./EnviarAcessoWhatsapp";
 import { SeletorModulos } from "./SeletorModulos";
 
 const SITUACAO: Record<SituacaoUsuarioEmpresa, { rotulo: string; tom: "success" | "warning" | "danger" | "neutral" }> = {
@@ -93,6 +94,7 @@ export function UsuariosEmpresa() {
             A pessoa só entra no sistema depois de escolher uma senha só dela. A senha inicial vale por {acessoNovo.acesso.validadeDias} dias; depois
             disso é preciso redefinir o acesso. Esta mensagem some quando você sair desta tela.
           </p>
+          <EnviarAcessoWhatsapp acesso={acessoNovo.acesso} />
           <Button type="button" tamanho="sm" variante="ghost" className="w-fit" onClick={() => setAcessoNovo(null)}>
             Entendi
           </Button>

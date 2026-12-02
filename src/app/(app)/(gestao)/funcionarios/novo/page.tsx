@@ -17,6 +17,7 @@ import { SelectProjeto } from "@/components/contas/SelectProjeto";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
+import { EnviarAcessoWhatsapp } from "@/components/layout/EnviarAcessoWhatsapp";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { hojeISO } from "@/lib/formatadores";
 import { normalizarUsuarioLogin, sugerirUsuarioLogin } from "@/lib/auth/usuarioLogin";
@@ -49,7 +50,7 @@ export default function NovoFuncionarioPage() {
   const [modulos, setModulos] = useState<ModuloChave[]>([]);
   const [disponiveis, setDisponiveis] = useState<ModuloChave[]>([]);
   const [senhaDoDono, setSenhaDoDono] = useState("");
-  const [criado, setCriado] = useState<{ funcionarioId: string; acesso: AcessoTemporario } | null>(null);
+  const [criado, setCriado] = useState<{ funcionarioId: string; acesso: AcessoTemporario; telefone?: string } | null>(null);
 
   useEffect(() => {
     if (!souDono) return;
@@ -90,7 +91,7 @@ export default function NovoFuncionarioPage() {
           return;
         }
         setSenhaDoDono("");
-        setCriado({ funcionarioId: r.dados.funcionario.id, acesso: r.dados.acesso });
+        setCriado({ funcionarioId: r.dados.funcionario.id, acesso: r.dados.acesso, telefone: telefone.trim() || undefined });
         return;
       }
       const funcionario = await criarFuncionario(dados);
@@ -124,7 +125,8 @@ export default function NovoFuncionarioPage() {
             A pessoa só entra no sistema depois de escolher uma senha só dela. A senha inicial vale por {acesso.validadeDias} dias; depois disso é preciso
             redefinir o acesso em Configurações.
           </p>
-          <Button onClick={() => router.push(`/funcionarios/${criado.funcionarioId}`)}>Ir para a ficha do funcionário</Button>
+          <EnviarAcessoWhatsapp acesso={acesso} telefone={criado.telefone} />
+          <Button variante="outline" onClick={() => router.push(`/funcionarios/${criado.funcionarioId}`)}>Ir para a ficha do funcionário</Button>
         </Card>
       </div>
     );

@@ -61,8 +61,11 @@ export default function ComprasPage() {
         acao={
           !somenteLeitura && (
             <div className="flex flex-wrap gap-2">
+              <Link href="/compras/xml">
+                <Button tamanho="sm" className="whitespace-nowrap">Importar XML</Button>
+              </Link>
               <Link href="/compras/foto">
-                <Button tamanho="sm" className="whitespace-nowrap">Lançar por foto</Button>
+                <Button tamanho="sm" variante="outline" className="whitespace-nowrap">Lançar por foto</Button>
               </Link>
               <Link href="/compras/nova">
                 <Button tamanho="sm" variante="outline" className="whitespace-nowrap">

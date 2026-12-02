@@ -335,7 +335,7 @@ async function main(): Promise<void> {
 
   await teste("13. lançar: a IA só propõe; o resumo é do sistema; nada grava até o SIM; o SIM grava sem chamar a IA", async () => {
     const c = await criarConta();
-    const f = falsos([{ ferramentas: [LANCAR()] }, { texto: "Lancei!" }]);
+    const f = falsos([{ ferramentas: [LANCAR({ projeto: "Casa Barra" })] }, { texto: "Lancei!" }]);
     assert.equal(await conversarComAssistente(msg(c.chatId, "Adiciona a internet de 150 para dia 10"), f), "respondida");
     const proposta = f.enviadas[0];
     assert.match(proposta, /Vou lançar uma conta a pagar/);
@@ -456,11 +456,19 @@ async function main(): Promise<void> {
     assert.equal((await contasDe(d.empresaId)).length, 0, "empresa suspensa no meio do caminho");
   });
 
-  await teste("19. projeto: com vários pergunta as opções; pelo nome acha; falta vencimento ou data inexistente vira pergunta", async () => {
+  await teste("19. projeto: despesa sem projeto dito fica sem projeto (não pergunta); receber com vários pergunta as opções; pelo nome acha; falta vencimento ou data inexistente vira pergunta", async () => {
     const c = await criarConta();
     const tijuca = await prisma.obra.create({ data: { empresaId: c.empresaId, nome: "Reforma Tijuca", cliente: "X", status: "em_andamento", dataInicio: "2026-11-01", criadoEm: iso(), atualizadoEm: iso() } });
-    const f = falsos([{ ferramentas: [LANCAR()] }, { texto: "Em qual projeto?" }]);
-    await conversarComAssistente(msg(c.chatId, "lança a internet"), f);
+    const geral = falsos([{ ferramentas: [LANCAR({ favorecido: "Posto Ipiranga", descricao: "Gasolina" })] }]);
+    await conversarComAssistente(msg(c.chatId, "botei 150 de gasolina"), geral);
+    assert.match(geral.enviadas[0], /Projeto: nenhum \(despesa geral\)/);
+    await conversarComAssistente(msg(c.chatId, "sim"), geral);
+    const semProjeto = (await contasDe(c.empresaId)).find((x) => x.descricao === "Gasolina")!;
+    assert.equal(semProjeto.obraId, null, "despesa geral grava sem projeto");
+    await prisma.contaFinanceira.delete({ where: { id: semProjeto.id } });
+
+    const f = falsos([{ ferramentas: [LANCAR({ tipo: "receber" })] }, { texto: "Em qual projeto?" }]);
+    await conversarComAssistente(msg(c.chatId, "recebi da internet"), f);
     const r = conteudo(f.resultados()[0]);
     assert.match(r, /em qual projeto/i);
     assert.match(r, /Reforma Tijuca/);

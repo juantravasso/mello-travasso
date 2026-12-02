@@ -81,7 +81,7 @@ export default function ContasAReceberPage() {
               </label>
             )}
             <div className="min-w-0 flex-1">
-              <ContaListItem conta={conta} obra={obraPorId.get(conta.obraId)} />
+              <ContaListItem conta={conta} obra={(conta.obraId ? obraPorId.get(conta.obraId) : undefined)} />
             </div>
           </div>
         ))}

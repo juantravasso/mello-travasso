@@ -51,6 +51,8 @@ type ItemBanco = {
   descricao: string;
   codigoFornecedor: string | null;
   ncm: string | null;
+  codigoBarras: string | null;
+  fatorConversao: number;
   unidade: string | null;
   quantidade: number;
   valorUnitario: number;
@@ -66,6 +68,8 @@ function paraItem(i: ItemBanco): ItemCompra {
     descricao: i.descricao,
     codigoFornecedor: i.codigoFornecedor ?? undefined,
     ncm: i.ncm ?? undefined,
+    codigoBarras: i.codigoBarras ?? undefined,
+    fatorConversao: i.fatorConversao,
     unidade: i.unidade ?? undefined,
     quantidade: i.quantidade,
     valorUnitario: i.valorUnitario,
@@ -107,18 +111,25 @@ async function gravarVinculos(
   empresaId: string,
   fornecedorId: string | undefined,
   fornecedorNome: string,
-  itens: Pick<ItemCompra, "descricao" | "codigoFornecedor" | "produtoId">[],
+  itens: Pick<ItemCompra, "descricao" | "codigoFornecedor" | "codigoBarras" | "fatorConversao" | "produtoId">[],
 ): Promise<void> {
   const fornecedorChave = chaveFornecedor(fornecedorId, fornecedorNome);
   const agora = new Date().toISOString();
   for (const item of itens) {
     if (!item.produtoId) continue;
     const chave = chaveDoItem(item.codigoFornecedor, item.descricao);
+    const fatorConversao = item.fatorConversao && item.fatorConversao > 0 ? item.fatorConversao : 1;
     await tx.vinculoProduto.upsert({
       where: { empresaId_fornecedorChave_chave: { empresaId, fornecedorChave, chave } },
-      create: { empresaId, fornecedorChave, chave, produtoId: item.produtoId, atualizadoEm: agora },
-      update: { produtoId: item.produtoId, atualizadoEm: agora },
+      create: { empresaId, fornecedorChave, chave, produtoId: item.produtoId, fatorConversao, atualizadoEm: agora },
+      update: { produtoId: item.produtoId, fatorConversao, atualizadoEm: agora },
     });
+    // Aprende o código de barras: se o produto ainda não tem e ninguém da empresa usa esse código, passa a ter.
+    // Assim, a próxima nota (de qualquer fornecedor) com o mesmo código já identifica o produto sozinha.
+    if (item.codigoBarras) {
+      const dono = await tx.produto.findFirst({ where: { empresaId, codigoBarras: item.codigoBarras }, select: { id: true } });
+      if (!dono) await tx.produto.updateMany({ where: { id: item.produtoId, empresaId, codigoBarras: null }, data: { codigoBarras: item.codigoBarras, atualizadoEm: agora } });
+    }
   }
 }
 
@@ -126,6 +137,14 @@ export async function salvarCompra(ctx: ContextoCompra, entrada: unknown, id?: s
   if (id !== undefined && !idCompraSchema.safeParse(id).success) throw new ErroDeNegocio("Compra não encontrada.");
   const { dados, itens, totais } = await validarEntrada(ctx, entrada);
   const agora = new Date().toISOString();
+  // A mesma nota (chave de acesso) não entra duas vezes: compra cancelada não conta, a própria compra em edição também não.
+  if (dados.chaveAcesso) {
+    const repetida = await prisma.compra.findFirst({
+      where: { empresaId: ctx.empresaId, chaveAcesso: dados.chaveAcesso, status: { not: "cancelada" }, ...(id ? { NOT: { id } } : {}) },
+      select: { numero: true },
+    });
+    if (repetida) throw new ErroDeNegocio(`Esta nota já foi lançada na compra ${formatarNumeroCompra(repetida.numero)}.`);
+  }
 
   const campos = {
     origem: dados.origem,
@@ -157,6 +176,8 @@ export async function salvarCompra(ctx: ContextoCompra, entrada: unknown, id?: s
       descricao: i.descricao,
       codigoFornecedor: i.codigoFornecedor || null,
       ncm: i.ncm || null,
+      codigoBarras: i.codigoBarras || null,
+      fatorConversao: i.fatorConversao ?? 1,
       unidade: i.unidade || null,
       quantidade: i.quantidade,
       valorUnitario: i.valorUnitario,
@@ -346,17 +367,24 @@ export async function sugerirIdentificacao(ctx: ContextoCompra, entrada: unknown
   if (!parsed.success) throw new ErroDeNegocio("Dados inválidos.");
   const d = parsed.data;
   const [produtos, vinculosBanco] = await Promise.all([
-    prisma.produto.findMany({ where: { empresaId: ctx.empresaId }, select: { id: true, nome: true } }),
+    prisma.produto.findMany({ where: { empresaId: ctx.empresaId }, select: { id: true, nome: true, codigoBarras: true } }),
     prisma.vinculoProduto.findMany({
       where: { empresaId: ctx.empresaId, fornecedorChave: chaveFornecedor(d.fornecedorId, d.fornecedorNome) },
-      select: { chave: true, produtoId: true },
+      select: { chave: true, produtoId: true, fatorConversao: true },
     }),
   ]);
   const vinculos = new Map(vinculosBanco.map((v) => [v.chave, v.produtoId]));
+  const fatores = new Map(vinculosBanco.map((v) => [v.chave, v.fatorConversao]));
   const nomes = new Map(produtos.map((p) => [p.id, p.nome]));
+  const porBarras = new Map(produtos.flatMap((p) => (p.codigoBarras ? [[p.codigoBarras, p.id] as const] : [])));
   return d.itens.map((item) => {
+    // 1) Mesmo código de barras de um produto meu: identifica sozinho (a conversão lembrada deste fornecedor vale, senão 1).
+    const idBarras = item.codigoBarras ? porBarras.get(item.codigoBarras) : undefined;
+    const fatorLembrado = fatores.get(chaveDoItem(item.codigoFornecedor, item.descricao)) ?? (item.codigoFornecedor ? fatores.get(chaveDoItem(undefined, item.descricao)) : undefined);
+    if (idBarras) return { produtoId: idBarras, produtoNome: nomes.get(idBarras) ?? "", motivo: "codigo_barras" as const, fatorConversao: fatorLembrado };
+    // 2) Memória do fornecedor (código dele ou descrição), depois nome igual e parecido.
     const s = sugerirProduto(item, vinculos, produtos);
-    return s ? { produtoId: s.produtoId, produtoNome: nomes.get(s.produtoId) ?? "", motivo: s.motivo } : null;
+    return s ? { produtoId: s.produtoId, produtoNome: nomes.get(s.produtoId) ?? "", motivo: s.motivo, fatorConversao: s.motivo === "vinculo" ? fatorLembrado : undefined } : null;
   });
 }
 
@@ -395,14 +423,19 @@ export async function efetivarCompra(ctx: ContextoCompra, id: string): Promise<R
     observacao: compra.observacao ?? undefined,
     comprovanteUrl: compra.comprovanteUrl,
     // O custo que entra no estoque é o líquido (já com o desconto do item).
-    itens: compra.itens.map((i) => ({
-      descricao: i.descricao,
-      quantidade: i.quantidade,
-      unidade: i.unidade ?? undefined,
-      valorUnitario: i.quantidade > 0 ? Math.round((i.valorTotal / i.quantidade) * 1_000_000) / 1_000_000 : i.valorUnitario,
-      valorTotal: i.valorTotal,
-      obraId: i.obraId,
-    })),
+    // Conversão de unidade: a nota diz 1 caixa, o estoque conta 12 unidades. A quantidade que entra é a convertida e o custo
+    // unitário é o da unidade do estoque; o valor total (o que foi pago) não muda.
+    itens: compra.itens.map((i) => {
+      const quantidade = Math.round(i.quantidade * i.fatorConversao * 1_000_000) / 1_000_000;
+      return {
+        descricao: i.descricao,
+        quantidade,
+        unidade: i.fatorConversao === 1 ? (i.unidade ?? undefined) : undefined,
+        valorUnitario: quantidade > 0 ? Math.round((i.valorTotal / quantidade) * 1_000_000) / 1_000_000 : i.valorUnitario,
+        valorTotal: i.valorTotal,
+        obraId: i.obraId,
+      };
+    }),
     parcelas: parcelas.length > 1 ? parcelas : undefined,
   };
 

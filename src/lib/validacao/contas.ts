@@ -14,7 +14,8 @@ const TAMANHO_MAX_COMPROVANTE_CHARS = 12 * 1024 * 1024;
 
 const camposConta = {
   tipo: z.enum(["pagar", "receber"]),
-  obraId: z.string().uuid(),
+  // Sem projeto = despesa geral (só conta a pagar; a regra de "receber precisa de projeto" está em contasCore).
+  obraId: z.string().uuid().optional(),
   valor: z.number().positive(),
   dataLancamento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida"),
   dataVencimento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida"),

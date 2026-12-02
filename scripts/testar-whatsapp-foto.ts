@@ -234,7 +234,9 @@ async function main(): Promise<void> {
     assert.equal(await processarFotoRecebida(foto(c.chatId), f.deps), "pergunta");
     assert.match(f.enviadas.at(-1)!, /Do que se trata\?/);
     assert.equal(await prisma.compra.count({ where: { empresaId: c.empresaId } }), 0, "comprovante não vira compra");
-    assert.equal(await responderPendencia(texto(c.chatId, "2"), f.responder), "lancado");
+    assert.equal(await responderPendencia(texto(c.chatId, "2"), f.responder), "pergunta", "mesmo com um projeto só, pergunta: nem todo gasto é de projeto");
+    assert.match(f.enviadas.at(-1)!, /1\. Casa Barra\n2\. Nenhum \(despesa geral\)/);
+    assert.equal(await responderPendencia(texto(c.chatId, "1"), f.responder), "lancado");
     const contas = await prisma.contaFinanceira.findMany({ where: { empresaId: c.empresaId } });
     assert.equal(contas.length, 1);
     assert.equal(contas[0].obraId, projeto);
@@ -280,12 +282,29 @@ async function main(): Promise<void> {
     assert.equal(await responderPendencia(texto(c.chatId, "2"), f.responder), "sem_pendencia", "depois de cancelar, número não lança nada");
   });
 
-  await teste("14. sem projeto cadastrado: avisa e não lança", async () => {
+  await teste("14. sem projeto cadastrado: não pergunta e lança como despesa geral, com a foto", async () => {
     const c = await criarConta();
     const f = falsos(PIX);
     await processarFotoRecebida(foto(c.chatId), f.deps);
-    assert.equal(await responderPendencia(texto(c.chatId, "5"), f.responder), "sem_projeto");
-    assert.equal(await prisma.contaFinanceira.count({ where: { empresaId: c.empresaId } }), 0);
+    assert.equal(await responderPendencia(texto(c.chatId, "5"), f.responder), "lancado");
+    const contas = await prisma.contaFinanceira.findMany({ where: { empresaId: c.empresaId } });
+    assert.equal(contas.length, 1);
+    assert.equal(contas[0].obraId, null);
+    assert.equal(contas[0].valor, 350);
+    assert.ok(contas[0].comprovanteUrl.startsWith("data:image/jpeg;base64,"));
+    assert.match(f.enviadas.at(-1)!, /sem projeto \(despesa geral\)/);
+  });
+
+  await teste("14b. com projetos, a última opção 'Nenhum' lança a despesa sem projeto", async () => {
+    const c = await criarConta();
+    await criarProjeto(c.empresaId, "Casa Barra");
+    await criarProjeto(c.empresaId, "Reforma Tijuca");
+    const f = falsos(PIX);
+    await processarFotoRecebida(foto(c.chatId), f.deps);
+    await responderPendencia(texto(c.chatId, "5"), f.responder);
+    assert.match(f.enviadas.at(-1)!, /3\. Nenhum \(despesa geral\)/);
+    assert.equal(await responderPendencia(texto(c.chatId, "3"), f.responder), "lancado");
+    assert.equal((await prisma.contaFinanceira.findFirstOrThrow({ where: { empresaId: c.empresaId } })).obraId, null);
   });
 
   await teste("15. a mesma resposta duas vezes ao mesmo tempo lança uma conta só", async () => {
@@ -293,7 +312,8 @@ async function main(): Promise<void> {
     await criarProjeto(c.empresaId, "Casa Barra");
     const f = falsos(PIX);
     await processarFotoRecebida(foto(c.chatId), f.deps);
-    await Promise.all([responderPendencia(texto(c.chatId, "3"), f.responder), responderPendencia(texto(c.chatId, "3"), f.responder)]);
+    await responderPendencia(texto(c.chatId, "3"), f.responder);
+    await Promise.all([responderPendencia(texto(c.chatId, "1"), f.responder), responderPendencia(texto(c.chatId, "1"), f.responder)]);
     assert.equal(await prisma.contaFinanceira.count({ where: { empresaId: c.empresaId } }), 1);
   });
 
@@ -349,7 +369,8 @@ async function main(): Promise<void> {
     await processarFotoRecebida(foto(c.chatId), f.deps);
     assert.equal(await responderPendencia(texto(c.chatId, "2"), f.responder), "pergunta");
     assert.match(f.enviadas.at(-1)!, /Do que se trata\?/);
-    assert.equal(await responderPendencia(texto(c.chatId, "2"), f.responder), "lancado");
+    assert.equal(await responderPendencia(texto(c.chatId, "2"), f.responder), "pergunta");
+    assert.equal(await responderPendencia(texto(c.chatId, "1"), f.responder), "lancado");
     assert.equal((await prisma.contaFinanceira.findUniqueOrThrow({ where: { id: aberta.id } })).status, "em_aberto");
     assert.equal(await prisma.contaFinanceira.count({ where: { empresaId: c.empresaId } }), 2);
   });

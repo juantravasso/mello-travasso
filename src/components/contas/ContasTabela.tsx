@@ -71,7 +71,7 @@ export function ContasTabela({
                 <p className="truncate text-xs text-muted">{conta.descricao}</p>
               </td>
               <td className="p-3 text-muted">
-                {obraPorId.get(conta.obraId)?.nome ?? "—"}
+                {(conta.obraId ? obraPorId.get(conta.obraId) : undefined)?.nome ?? "—"}
                 {conta.rateios && conta.rateios.length > 1 && (
                   <span className="ml-1 text-xs">
                     +{conta.rateios.length - 1}

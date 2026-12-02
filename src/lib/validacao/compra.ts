@@ -10,7 +10,14 @@ const itemSchema = z
     descricao: z.string().trim().min(1, "Informe a descrição do item").max(300),
     codigoFornecedor: z.string().trim().max(60).optional(),
     ncm: z.string().trim().max(12).optional(),
+    codigoBarras: z
+      .string()
+      .trim()
+      .regex(/^\d{8,14}$/, "O código de barras tem de 8 a 14 números")
+      .optional(),
     unidade: z.string().trim().max(20).optional(),
+    // Quantas unidades do meu estoque há em 1 unidade da nota (caixa com 12 → 12).
+    fatorConversao: z.number().positive("A conversão precisa ser maior que zero").max(1_000_000).default(1),
     quantidade: z.number().positive("A quantidade do item precisa ser maior que zero").max(1_000_000_000),
     valorUnitario: dinheiro,
     desconto: dinheiro,
@@ -25,7 +32,7 @@ const parcelaSchema = z.object({ valor: z.number().positive().max(1_000_000_000)
 
 export const compraSchema = z
   .object({
-    origem: z.enum(["foto", "manual"]),
+    origem: z.enum(["foto", "manual", "xml"]),
     fornecedorId: z.string().uuid().optional(),
     fornecedorNome: z.string().trim().min(1, "Informe o fornecedor").max(200),
     numeroNf: z.string().trim().max(30).optional(),
@@ -70,7 +77,15 @@ export const sugestaoSchema = z
     fornecedorId: z.string().uuid().optional(),
     fornecedorNome: z.string().trim().max(200).optional(),
     itens: z
-      .array(z.object({ descricao: z.string().trim().max(300), codigoFornecedor: z.string().trim().max(60).optional() }).strict())
+      .array(
+        z
+          .object({
+            descricao: z.string().trim().max(300),
+            codigoFornecedor: z.string().trim().max(60).optional(),
+            codigoBarras: z.string().trim().max(20).optional(),
+          })
+          .strict(),
+      )
       .max(200),
   })
   .strict();

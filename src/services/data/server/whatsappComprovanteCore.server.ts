@@ -25,7 +25,7 @@ import {
 import { ehNao, ehSim } from "@/lib/whatsapp/assistente";
 import type { MensagemRecebida } from "@/lib/whatsapp/vinculo";
 import { registrarCaptura } from "./capturaCore.server";
-import { baixarConta } from "./contasCore.server";
+import { baixarConta, criarConta } from "./contasCore.server";
 import { registrarEvento } from "./eventosCore.server";
 import { autorizarChat, type AutorWhatsapp } from "./whatsappAutor.server";
 
@@ -101,29 +101,52 @@ async function projetosAtivos(empresaId: string) {
   });
 }
 
-async function lancar(autor: AutorWhatsapp, pendenciaId: string, dados: DadosComprovante, fotoDataUrl: string, projeto: { id: string; nome: string }, responder: Responder): Promise<DesfechoPendencia> {
+async function lancar(autor: AutorWhatsapp, pendenciaId: string, dados: DadosComprovante, fotoDataUrl: string, projeto: { id: string; nome: string } | null, responder: Responder): Promise<DesfechoPendencia> {
   // Consome a pendência ANTES de lançar: duas respostas iguais ao mesmo tempo lançam uma conta só.
   const consumida = await prisma.pendenciaWhatsapp.deleteMany({ where: { id: pendenciaId } });
   if (consumida.count === 0) return "sem_pendencia";
-  const resultado = await registrarCaptura(
-    { empresaId: autor.empresaId, nome: autor.nome },
-    {
-      tipoDocumento: "comprovante",
-      obraId: projeto.id,
-      valor: dados.valor,
-      data: dados.data,
-      favorecido: dados.favorecido.slice(0, 200),
-      descricao: descricaoDaConta(dados),
-      categoria: dados.categoria,
-      formaPagamento: "pix",
-      observacao: "Lançada pelo comprovante enviado no WhatsApp.",
-      comprovanteUrl: fotoDataUrl,
-      itens: [],
-    },
-  );
+  // Despesa geral não tem projeto: grava direto como conta a pagar (a captura exige um projeto). Com projeto, pela captura de sempre.
+  const resultado = projeto
+    ? await registrarCaptura(
+        { empresaId: autor.empresaId, nome: autor.nome },
+        {
+          tipoDocumento: "comprovante",
+          obraId: projeto.id,
+          valor: dados.valor,
+          data: dados.data,
+          favorecido: dados.favorecido.slice(0, 200),
+          descricao: descricaoDaConta(dados),
+          categoria: dados.categoria,
+          formaPagamento: "pix",
+          observacao: "Lançada pelo comprovante enviado no WhatsApp.",
+          comprovanteUrl: fotoDataUrl,
+          itens: [],
+        },
+      )
+    : {
+        contaId: (
+          await criarConta(
+            { ...autor.pessoa, empresaId: autor.empresaId, nome: autor.nome },
+            {
+              tipo: "pagar",
+              valor: dados.valor,
+              dataLancamento: dados.data,
+              dataVencimento: dados.data,
+              favorecidoOuCliente: dados.favorecido.slice(0, 200),
+              descricao: descricaoDaConta(dados),
+              categoria: dados.categoria,
+              formaPagamento: "pix",
+              observacao: "Lançada pelo comprovante enviado no WhatsApp.",
+              comprovanteUrl: fotoDataUrl,
+              origemNotaFiscal: false,
+              precisaCompletarCadastro: false,
+            },
+          )
+        ).id,
+      };
   const conta = await prisma.contaFinanceira.findUnique({ where: { id: resultado.contaId }, select: { status: true } });
   await registrarEvento(prisma, { tipo: "whatsapp_comprovante_lancado", empresaId: autor.empresaId, usuarioId: autor.usuarioId, chave: `whatsapp_comprovante:${resultado.contaId}` });
-  await responder(textoContaLancada({ ...dados, projeto: projeto.nome, baixada: conta?.status === "baixada", link: `${urlDoSite()}/contas-a-pagar/${resultado.contaId}` }));
+  await responder(textoContaLancada({ ...dados, projeto: projeto?.nome ?? null, baixada: conta?.status === "baixada", link: `${urlDoSite()}/contas-a-pagar/${resultado.contaId}` }));
   return "lancado";
 }
 
@@ -142,7 +165,7 @@ export async function responderPendencia(mensagem: MensagemRecebida, enviar: (ch
 
   const dados = lerDados(pendencia.dados);
   // Na etapa "baixa" as opções são as contas candidatas mais "nenhuma: lançar como gasto novo".
-  const max = pendencia.etapa === "projeto" ? (dados.projetos?.length ?? 0) : pendencia.etapa === "baixa" ? (dados.candidatas?.length ?? 0) + 1 : OPCOES_CATEGORIA.length;
+  const max = pendencia.etapa === "projeto" ? (dados.projetos?.length ?? 0) + 1 : pendencia.etapa === "baixa" ? (dados.candidatas?.length ?? 0) + 1 : OPCOES_CATEGORIA.length;
   const escolha = lerEscolha(mensagem.texto, max);
   const cancelar = ehCancelar(mensagem.texto);
   const pareceResposta = cancelar || /^\s*(?:op[cç][aã]o\s*)?\d{1,2}\s*[.)\-]?\s*$/i.test(mensagem.texto);
@@ -187,12 +210,8 @@ export async function responderPendencia(mensagem: MensagemRecebida, enviar: (ch
       const opcao = OPCOES_CATEGORIA[escolha - 1];
       const comCategoria: DadosComprovante = { ...dados, categoria: opcao.categoria, rotuloCategoria: opcao.rotulo };
       const projetos = await projetosAtivos(autor.empresaId);
-      if (projetos.length === 0) {
-        await prisma.pendenciaWhatsapp.deleteMany({ where: { id: pendencia.id } });
-        await responder(TEXTOS_COMPROVANTE.semProjeto);
-        return "sem_projeto";
-      }
-      if (projetos.length === 1) return await lancar(autor, pendencia.id, comCategoria, pendencia.fotoDataUrl, projetos[0], responder);
+      // Sem nenhum projeto cadastrado não há o que perguntar: é despesa geral. Com projetos, a última opção da lista é "Nenhum".
+      if (projetos.length === 0) return await lancar(autor, pendencia.id, comCategoria, pendencia.fotoDataUrl, null, responder);
       await prisma.pendenciaWhatsapp.update({
         where: { id: pendencia.id },
         data: { etapa: "projeto", dados: { ...comCategoria, projetos } as unknown as Prisma.InputJsonValue, atualizadoEm: agora.toISOString() },
@@ -201,6 +220,8 @@ export async function responderPendencia(mensagem: MensagemRecebida, enviar: (ch
       return "pergunta";
     }
 
+    // A última opção da lista é "Nenhum (despesa geral)".
+    if (escolha === (dados.projetos?.length ?? 0) + 1) return await lancar(autor, pendencia.id, dados, pendencia.fotoDataUrl, null, responder);
     const escolhido = dados.projetos?.[escolha - 1];
     // O projeto escolhido precisa continuar sendo da empresa (pode ter sido apagado no meio da conversa).
     const projeto = escolhido ? await prisma.obra.findFirst({ where: { id: escolhido.id, empresaId: autor.empresaId, ehDeposito: false }, select: { id: true, nome: true } }) : null;

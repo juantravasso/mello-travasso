@@ -11,7 +11,11 @@ export interface ItemCompra {
   descricao: string;
   codigoFornecedor?: string;
   ncm?: string;
+  /** GTIN/EAN do item (só dígitos). */
+  codigoBarras?: string;
   unidade?: string;
+  /** Unidades do MEU estoque por unidade da nota (1 caixa = 12 → 12). Padrão 1. */
+  fatorConversao?: number;
   quantidade: number;
   valorUnitario: number;
   desconto: number;
@@ -26,7 +30,7 @@ export interface CompraResumo {
   id: string;
   numero: number;
   status: StatusCompra;
-  origem: "foto" | "manual";
+  origem: "foto" | "manual" | "xml";
   dataCompra: string;
   dataEmissao?: string;
   numeroNf?: string;
@@ -61,7 +65,7 @@ export interface CompraDetalhe extends Omit<CompraResumo, "quantidadeItens" | "i
 }
 
 export interface EntradaCompra {
-  origem: "foto" | "manual";
+  origem: "foto" | "manual" | "xml";
   fornecedorId?: string;
   fornecedorNome: string;
   numeroNf?: string;
@@ -94,18 +98,20 @@ export interface ListaCompras {
 }
 
 /** Como um item da compra casou com o catálogo. */
-export type MotivoSugestao = "vinculo" | "nome" | "parecido";
+export type MotivoSugestao = "codigo_barras" | "vinculo" | "nome" | "parecido";
 
 export interface SugestaoProduto {
   produtoId: string;
   produtoNome: string;
   motivo: MotivoSugestao;
+  /** Conversão já lembrada para este item deste fornecedor. */
+  fatorConversao?: number;
 }
 
 export interface EntradaSugestao {
   fornecedorId?: string;
   fornecedorNome?: string;
-  itens: { descricao: string; codigoFornecedor?: string }[];
+  itens: { descricao: string; codigoFornecedor?: string; codigoBarras?: string }[];
 }
 
 export interface ResultadoEfetivacao {

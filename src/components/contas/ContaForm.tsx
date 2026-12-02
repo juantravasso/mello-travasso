@@ -47,7 +47,8 @@ export function ContaForm({ tipo, obras, onSalvar, onCancelar }: ContaFormProps)
   const [modalParcelamentoAberto, setModalParcelamentoAberto] = useState(false);
 
   const podeParcelar = FORMAS_PAGAMENTO_PARCELAVEIS.includes(formaPagamento);
-  const valido = Number(valor) > 0 && obraId !== "" && favorecidoOuCliente.trim() !== "";
+  // Despesa (conta a pagar) pode ser geral, sem projeto; dinheiro a receber sempre vem de um projeto.
+  const valido = Number(valor) > 0 && (tipo === "pagar" || obraId !== "") && favorecidoOuCliente.trim() !== "";
 
   async function aoSelecionarComprovante(e: React.ChangeEvent<HTMLInputElement>) {
     const arquivo = e.target.files?.[0];
@@ -62,7 +63,7 @@ export function ContaForm({ tipo, obras, onSalvar, onCancelar }: ContaFormProps)
   function base(): Omit<NovaContaFinanceiraInput, "valor" | "dataVencimento" | "descricao" | "parcela" | "parcelamentoId"> {
     return {
       tipo,
-      obraId,
+      obraId: obraId || undefined,
       dataLancamento,
       favorecidoOuCliente: favorecidoOuCliente.trim(),
       fornecedorId: tipo === "pagar" ? fornecedorId || undefined : undefined,
@@ -115,7 +116,8 @@ export function ContaForm({ tipo, obras, onSalvar, onCancelar }: ContaFormProps)
           opcoes={opcoesDeProjeto}
           criarObra={criarObra}
           atualizarObra={atualizarObra}
-          rotuloVazio="Selecione o projeto"
+          rotuloVazio={tipo === "pagar" ? "Sem projeto (despesa geral)" : "Selecione o projeto"}
+          vazioEscolhivel={tipo === "pagar"}
         />
         {tipo === "pagar" ? (
           <SelectFornecedor

@@ -37,8 +37,12 @@ function exigirEscrita(ctx: ContextoFerramenta, tipo: TipoConta): void {
   }
 }
 
-/** Projeto do lançamento: pelo nome dito, ou o único ativo. Ambíguo ou ausente vira pergunta (com as opções). */
-async function resolverProjeto(ctx: ContextoFerramenta, nome: string | undefined, tipo: TipoConta): Promise<{ id: string; nome: string }> {
+/**
+ * Projeto do lançamento. Pelo nome dito (ambíguo ou desconhecido vira pergunta, com as opções). Sem nome: despesa (a pagar)
+ * fica SEM projeto, porque nem todo gasto é de projeto (combustível, aluguel do escritório); conta a receber precisa de um
+ * (o único ativo, ou pergunta).
+ */
+async function resolverProjeto(ctx: ContextoFerramenta, nome: string | undefined, tipo: TipoConta): Promise<{ id: string; nome: string } | null> {
   const obras = await prisma.obra.findMany({
     where: { empresaId: ctx.contas.empresaId, OR: [{ ehDeposito: false, status: { in: ["em_andamento", "pausada"] } }, ...(tipo === "pagar" ? [{ ehDeposito: true }] : [])] },
     orderBy: { atualizadoEm: "desc" },
@@ -55,6 +59,7 @@ async function resolverProjeto(ctx: ContextoFerramenta, nome: string | undefined
     if (parecidos.length > 1) throw new PedidoIncompleto(`Mais de um projeto combina com "${nome}". Pergunte qual: ${opcoes(parecidos)}.`);
     throw new PedidoIncompleto(`Nenhum projeto ativo chamado "${nome}". Pergunte qual destes: ${opcoes(obras)}.`);
   }
+  if (tipo === "pagar") return null;
   if (projetos.length === 1 && (tipo === "receber" || obras.length === 1)) return { id: projetos[0].id, nome: projetos[0].nome };
   if (obras.length === 0 || (tipo === "receber" && projetos.length === 0)) {
     throw new PedidoIncompleto("A empresa não tem projeto ativo, e todo lançamento precisa de um. Diga ao usuário para cadastrar um projeto no app.");
@@ -88,7 +93,7 @@ const dadosLancamento = z
     favorecido: z.string().min(1).max(200),
     descricao: z.string().min(1).max(500),
     vencimento: data,
-    obraId: z.string().uuid(),
+    obraId: z.string().uuid().optional(),
     categoria: z.string().max(100).optional(),
     formaPagamento: z.string().max(100).optional(),
     pagoEm: data.optional(),
@@ -168,7 +173,7 @@ const lancarConta = ferramenta({
       `• Descrição: ${a.descricao}`,
       `• Valor: ${real(valor)}`,
       `• Vencimento: ${dataBr(vencimento)}`,
-      `• Projeto: ${projeto.nome}`,
+      `• Projeto: ${projeto ? projeto.nome : "nenhum (despesa geral)"}`,
       ...(a.categoria ? [`• Categoria: ${rotuloCategoria(a.categoria)}`] : []),
       ...(forma ? [`• Forma: ${(rotulosFormaPagamento as Record<string, string>)[forma]}`] : []),
       ...(linhaBoleto ? [`• Boleto: ${linhaBoleto}`] : []),
@@ -183,7 +188,7 @@ const lancarConta = ferramenta({
       favorecido: a.favorecido,
       descricao: a.descricao,
       vencimento,
-      obraId: projeto.id,
+      obraId: projeto?.id,
       categoria: a.categoria,
       formaPagamento: forma,
       pagoEm,

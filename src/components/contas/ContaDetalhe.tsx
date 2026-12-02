@@ -52,7 +52,7 @@ export function ContaDetalhe({ contaId }: { contaId: string }) {
     setDescricao(conta.descricao);
     setFavorecido(conta.favorecidoOuCliente);
     setFornecedorId(conta.fornecedorId ?? "");
-    setObraId(conta.obraId);
+    setObraId(conta.obraId ?? "");
     setDataVencimento(conta.dataVencimento);
     setCategoria(conta.categoria ?? "");
     setFormaPagamento(conta.formaPagamento ?? "");
@@ -98,7 +98,7 @@ export function ContaDetalhe({ contaId }: { contaId: string }) {
           descricao: descricao.trim(),
           favorecidoOuCliente: favorecido.trim(),
           fornecedorId: conta?.tipo === "pagar" ? fornecedorId || undefined : undefined,
-          obraId,
+          obraId: obraId || undefined,
           dataVencimento,
           categoria: categoria || undefined,
           formaPagamento: formaPagamento || undefined,
@@ -169,7 +169,7 @@ export function ContaDetalhe({ contaId }: { contaId: string }) {
             );
           })
         ) : (
-          <DetalheLinha rotulo={obra?.ehDeposito ? "Destino" : "Projeto"} valor={obra ? <LinkDoLocal local={obra} /> : "—"} />
+          <DetalheLinha rotulo={obra?.ehDeposito ? "Destino" : "Projeto"} valor={obra ? <LinkDoLocal local={obra} /> : conta.tipo === "pagar" ? "Sem projeto (despesa geral)" : "—"} />
         )}
         <DetalheLinha rotulo="Data de lançamento" valor={formatarData(conta.dataLancamento)} />
         {lancadoPor(conta) && <DetalheLinha rotulo="Lançado por" valor={lancadoPor(conta) as string} />}
@@ -214,7 +214,8 @@ export function ContaDetalhe({ contaId }: { contaId: string }) {
             criarObra={criarObra}
             atualizarObra={atualizarObra}
             disabled={dividida}
-            rotuloVazio="Selecione o projeto"
+            rotuloVazio={conta.tipo === "pagar" ? "Sem projeto (despesa geral)" : "Selecione o projeto"}
+            vazioEscolhivel={conta.tipo === "pagar"}
           />
           {conta.tipo === "pagar" ? (
             <SelectFornecedor

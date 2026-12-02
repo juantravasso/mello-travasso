@@ -13,6 +13,9 @@ export interface ItemParaIdentificar {
   codigoFornecedor?: string;
   unidade?: string;
   quantidade: number;
+  codigoBarras?: string;
+  /** Unidades do estoque por unidade da nota. */
+  fatorConversao?: number;
   produtoId?: string;
 }
 
@@ -25,19 +28,26 @@ interface IdentificarProdutosProps {
   onIdentificar: () => Promise<void>;
   /** Cadastra um produto novo com o nome e a unidade do item e devolve o id. */
   onCriarProduto: (nome: string, unidade?: string) => Promise<string>;
-  onConfirmar: (produtoPorItem: (string | undefined)[]) => void;
+  onConfirmar: (produtoPorItem: (string | undefined)[], fatorPorItem: number[]) => void;
   onFechar: () => void;
 }
 
 const ROTULO_MOTIVO: Record<MotivoSugestao, { texto: string; tom: "success" | "info" | "warning" }> = {
+  codigo_barras: { texto: "Mesmo código de barras", tom: "success" },
   vinculo: { texto: "Já identificado antes", tom: "success" },
   nome: { texto: "Mesmo nome", tom: "success" },
   parecido: { texto: "Parecido: confira", tom: "warning" },
 };
 
+const numeroDe = (t: string | undefined) => {
+  const n = Number((t ?? "").replace(",", "."));
+  return Number.isFinite(n) ? n : 0;
+};
+
 /** De-para dos itens da nota para os produtos do sistema. Confirmar guarda o vínculo para as próximas compras. */
 export function IdentificarProdutos({ itens, produtos, sugestoes, onIdentificar, onCriarProduto, onConfirmar, onFechar }: IdentificarProdutosProps) {
   const [escolhas, setEscolhas] = useState<(string | undefined)[]>(() => itens.map((i) => i.produtoId));
+  const [fatores, setFatores] = useState<string[]>(() => itens.map((i) => String(i.fatorConversao ?? 1)));
   const [ocupado, setOcupado] = useState<number | "todos" | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [criados, setCriados] = useState<ProdutoComSaldo[]>([]);
@@ -51,6 +61,8 @@ export function IdentificarProdutos({ itens, produtos, sugestoes, onIdentificar,
   if (vistas !== sugestoes) {
     setVistas(sugestoes);
     setEscolhas((atual) => atual.map((e, i) => e ?? sugestoes[i]?.produtoId));
+    // A conversão lembrada de compras anteriores deste fornecedor preenche o que ainda está em 1.
+    setFatores((atual) => atual.map((f, i) => (f === "1" && sugestoes[i]?.fatorConversao ? String(sugestoes[i]?.fatorConversao) : f)));
   }
 
   async function identificar() {
@@ -104,6 +116,7 @@ export function IdentificarProdutos({ itens, produtos, sugestoes, onIdentificar,
                     <p className="text-sm font-medium text-foreground">{item.descricao}</p>
                     <p className="text-xs text-muted tabular-nums">
                       {item.codigoFornecedor ? `Cód. ${item.codigoFornecedor} · ` : ""}
+                      {item.codigoBarras ? `EAN ${item.codigoBarras} · ` : ""}
                       {item.quantidade} {item.unidade ?? ""}
                     </p>
                   </div>
@@ -127,6 +140,24 @@ export function IdentificarProdutos({ itens, produtos, sugestoes, onIdentificar,
                     </option>
                   ))}
                 </Select>
+                {escolhido && (
+                  <div className="flex flex-col gap-1">
+                    <label className="flex flex-col gap-1 text-sm">
+                      <span className="font-medium text-foreground">{`1 ${item.unidade || "un."} da nota = quantas unidades no meu estoque?`}</span>
+                      <input
+                        inputMode="decimal"
+                        value={fatores[i] ?? "1"}
+                        onChange={(e) => setFatores((atual) => atual.map((f, j) => (j === i ? e.target.value : f)))}
+                        className="h-11 w-full rounded-lg border border-border bg-surface px-3 text-base text-foreground outline-none focus:border-primary"
+                      />
+                    </label>
+                    {numeroDe(fatores[i]) !== 1 && (
+                      <p className="text-xs text-muted tabular-nums">
+                        {`Entram ${Math.round(item.quantidade * numeroDe(fatores[i]) * 1000) / 1000} unidades no estoque (a nota diz ${item.quantidade} ${item.unidade ?? ""}).`}
+                      </p>
+                    )}
+                  </div>
+                )}
                 {!escolhido && (
                   <div>
                     <Button variante="outline" tamanho="sm" disabled={ocupado !== null} onClick={() => void cadastrar(i)}>
@@ -150,7 +181,7 @@ export function IdentificarProdutos({ itens, produtos, sugestoes, onIdentificar,
             <Button variante="outline" disabled={ocupado !== null || faltam === 0} onClick={() => void identificar()}>
               {ocupado === "todos" ? "Procurando…" : "Identificar automaticamente"}
             </Button>
-            <Button onClick={() => onConfirmar(escolhas)} disabled={ocupado !== null}>
+            <Button onClick={() => onConfirmar(escolhas, fatores.map((f) => (numeroDe(f) > 0 ? numeroDe(f) : 1)))} disabled={ocupado !== null}>
               Confirmar
             </Button>
           </div>

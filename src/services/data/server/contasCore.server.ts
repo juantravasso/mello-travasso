@@ -45,7 +45,7 @@ function paraConta(registro: ContaRegistro): ContaFinanceira {
   return {
     id: registro.id,
     tipo: registro.tipo as ContaFinanceira["tipo"],
-    obraId: registro.obraId,
+    obraId: registro.obraId ?? undefined,
     valor: registro.valor,
     rateios: registro.rateios.length > 0 ? registro.rateios.map((r) => ({ obraId: r.obraId, valor: r.valor })) : undefined,
     dataLancamento: registro.dataLancamento,
@@ -112,11 +112,16 @@ function paraWhere(empresaId: string, filtros?: FiltrosListaContas): Prisma.Cont
 }
 
 /** Confere que obraId (e fornecedorId, se informado) pertencem à empresa da sessão antes de gravar. */
-async function validarReferencias(empresaId: string, obraId: string, tipo: TipoConta, fornecedorId?: string): Promise<void> {
-  const obra = await prisma.obra.findFirst({ where: { id: obraId, empresaId } });
-  if (!obra) throw new Error("Projeto não encontrado.");
-  // O Depósito recebe compras (contas a pagar); não faz sentido receber dinheiro nele.
-  if (obra.ehDeposito && tipo === "receber") throw new Error("Contas a receber precisam de um projeto.");
+async function validarReferencias(empresaId: string, obraId: string | null | undefined, tipo: TipoConta, fornecedorId?: string): Promise<void> {
+  if (!obraId) {
+    // Despesa geral (combustível, aluguel do escritório…) não pertence a projeto; dinheiro a receber sempre vem de um.
+    if (tipo === "receber") throw new Error("Contas a receber precisam de um projeto.");
+  } else {
+    const obra = await prisma.obra.findFirst({ where: { id: obraId, empresaId } });
+    if (!obra) throw new Error("Projeto não encontrado.");
+    // O Depósito recebe compras (contas a pagar); não faz sentido receber dinheiro nele.
+    if (obra.ehDeposito && tipo === "receber") throw new Error("Contas a receber precisam de um projeto.");
+  }
   if (fornecedorId) {
     const fornecedor = await prisma.fornecedor.findFirst({ where: { id: fornecedorId, empresaId } });
     if (!fornecedor) throw new Error("Fornecedor não encontrado.");

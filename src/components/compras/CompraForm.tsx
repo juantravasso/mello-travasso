@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { CompraDetalhe, DadosExtraidosComprovante, EntradaCompra, SugestaoProduto } from "@/types";
+import type { DadosNfe } from "@/lib/nfe/lerNfe";
 import { useCatalogoCategorias, useCatalogoFormasPagamento } from "@/hooks/useCatalogo";
 import { useEstoque } from "@/hooks/useEstoque";
 import { useFornecedores } from "@/hooks/useFornecedores";
@@ -27,7 +28,10 @@ interface ItemEditavel {
   descricao: string;
   codigoFornecedor: string;
   ncm: string;
+  codigoBarras: string;
   unidade: string;
+  /** Unidades do meu estoque em 1 unidade da nota (caixa com 12 → 12). */
+  fatorConversao: string;
   quantidade: string;
   valorUnitario: string;
   desconto: string;
@@ -41,8 +45,10 @@ interface CompraFormProps {
   compra?: CompraDetalhe;
   /** Leitura da foto, quando a compra vem do lançamento por foto. */
   dadosExtraidos?: DadosExtraidosComprovante | null;
+  /** Dados do XML da nota, quando a compra vem da importação do XML. */
+  dadosNfe?: DadosNfe | null;
   comprovanteUrl?: string;
-  origem: "foto" | "manual";
+  origem: "foto" | "manual" | "xml";
   /** Aviso sobre a leitura da foto (carregando/erro) mostrado no topo. */
   avisoLeitura?: string | null;
   onCancelar?: () => void;
@@ -55,11 +61,11 @@ const numero = (texto: string) => {
 const texto = (n: number) => (n === 0 ? "" : String(n));
 
 function itemVazio(): ItemEditavel {
-  return { descricao: "", codigoFornecedor: "", ncm: "", unidade: "un", quantidade: "1", valorUnitario: "", desconto: "", obraId: "" };
+  return { descricao: "", codigoFornecedor: "", ncm: "", codigoBarras: "", unidade: "un", fatorConversao: "1", quantidade: "1", valorUnitario: "", desconto: "", obraId: "" };
 }
 
 /** Lançamento da compra, igual para a foto (já preenchido pela leitura) e para o manual: cabeçalho, itens, valores e pagamento. */
-export function CompraForm({ compra, dadosExtraidos, comprovanteUrl = "", origem, avisoLeitura, onCancelar }: CompraFormProps) {
+export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = "", origem, avisoLeitura, onCancelar }: CompraFormProps) {
   const router = useRouter();
   const { obras, deposito, criarObra, atualizarObra } = useObras();
   const { fornecedores, criarFornecedor, resolverFornecedor, atualizarFornecedor } = useFornecedores();
@@ -89,6 +95,8 @@ export function CompraForm({ compra, dadosExtraidos, comprovanteUrl = "", origem
           descricao: i.descricao,
           codigoFornecedor: i.codigoFornecedor ?? "",
           ncm: i.ncm ?? "",
+          codigoBarras: i.codigoBarras ?? "",
+          fatorConversao: String(i.fatorConversao ?? 1),
           unidade: i.unidade ?? "",
           quantidade: String(i.quantidade),
           valorUnitario: String(i.valorUnitario),
@@ -156,6 +164,46 @@ export function CompraForm({ compra, dadosExtraidos, comprovanteUrl = "", origem
     }
   }, [dadosExtraidos, resolverFornecedor]);
 
+  // Preenche o formulário com o XML da nota (uma vez por arquivo): tudo vem pronto, o usuário só confere e identifica os produtos.
+  const nfeRef = useRef<DadosNfe | null>(null);
+  useEffect(() => {
+    if (!dadosNfe || nfeRef.current === dadosNfe) return;
+    nfeRef.current = dadosNfe;
+    setNumeroNf(dadosNfe.numeroNf);
+    setSerie(dadosNfe.serie);
+    setChaveAcesso(dadosNfe.chaveAcesso);
+    if (dadosNfe.dataEmissao) {
+      setDataEmissao(dadosNfe.dataEmissao);
+      setDataCompra(dadosNfe.dataEmissao);
+    }
+    setFornecedorNome(dadosNfe.fornecedorFantasia || dadosNfe.fornecedorNome);
+    setFrete(texto(dadosNfe.frete));
+    setSeguro(texto(dadosNfe.seguro));
+    setOutras(texto(dadosNfe.outrasDespesas));
+    setItens(
+      dadosNfe.itens.map((i) => ({
+        ...itemVazio(),
+        descricao: i.descricao,
+        codigoFornecedor: i.codigoFornecedor,
+        ncm: i.ncm,
+        codigoBarras: i.codigoBarras,
+        unidade: i.unidade || "un",
+        quantidade: String(i.quantidade),
+        valorUnitario: String(i.valorUnitario),
+        desconto: texto(i.desconto),
+      })),
+    );
+    // As parcelas da cobrança da nota viram o parcelamento (o total confere porque "outras despesas" já fecha com a nota).
+    if (dadosNfe.parcelas.length > 1) setParcelas(dadosNfe.parcelas);
+    setResolvendoFornecedor(true);
+    resolverFornecedor(dadosNfe.fornecedorNome, dadosNfe.fornecedorDocumento)
+      .then((f) => {
+        setFornecedorId(f.id);
+        setFornecedorNome(f.nome);
+      })
+      .finally(() => setResolvendoFornecedor(false));
+  }, [dadosNfe, resolverFornecedor]);
+
   const opcoesDeDestino = deposito ? [...obras, deposito] : obras;
   const itensCalculados = useMemo(
     () =>
@@ -178,7 +226,7 @@ export function CompraForm({ compra, dadosExtraidos, comprovanteUrl = "", origem
       atual.map((item, i) => {
         if (i !== indice) return item;
         // Mudar o que o item é invalida a identificação anterior: ela era de outro produto.
-        const mudouIdentidade = campo === "descricao" || campo === "codigoFornecedor";
+        const mudouIdentidade = campo === "descricao" || campo === "codigoFornecedor" || campo === "codigoBarras";
         return { ...item, [campo]: valor, ...(mudouIdentidade ? { produtoId: undefined } : {}) };
       }),
     );
@@ -212,6 +260,8 @@ export function CompraForm({ compra, dadosExtraidos, comprovanteUrl = "", origem
             descricao: i.descricao.trim(),
             codigoFornecedor: i.codigoFornecedor.trim() || undefined,
             ncm: i.ncm.trim() || undefined,
+            codigoBarras: i.codigoBarras.replace(/\D/g, "") || undefined,
+            fatorConversao: numero(i.fatorConversao) > 0 ? numero(i.fatorConversao) : 1,
             unidade: i.unidade.trim() || undefined,
             quantidade: c.quantidade,
             valorUnitario: c.valorUnitario,
@@ -228,7 +278,7 @@ export function CompraForm({ compra, dadosExtraidos, comprovanteUrl = "", origem
 
   /** Pede ao servidor a sugestão de produto de cada item e aplica o que ainda não tem escolha. */
   const identificar = useCallback(async () => {
-    const lista = itens.map((i) => ({ descricao: i.descricao.trim(), codigoFornecedor: i.codigoFornecedor.trim() || undefined }));
+    const lista = itens.map((i) => ({ descricao: i.descricao.trim(), codigoFornecedor: i.codigoFornecedor.trim() || undefined, codigoBarras: i.codigoBarras.replace(/\D/g, "") || undefined }));
     const r = await comprasRepositorio.sugerirIdentificacao({
       fornecedorId: fornecedorId || undefined,
       fornecedorNome: fornecedorNome.trim() || undefined,
@@ -236,20 +286,27 @@ export function CompraForm({ compra, dadosExtraidos, comprovanteUrl = "", origem
     });
     if (!r.ok) throw new Error(r.mensagem);
     setSugestoes(r.dados);
-    setItens((atual) => atual.map((item, i) => (item.produtoId ? item : { ...item, produtoId: r.dados[i]?.produtoId })));
+    setItens((atual) =>
+      atual.map((item, i) => {
+        if (item.produtoId) return item;
+        const s = r.dados[i];
+        // A conversão que já foi usada com este fornecedor volta junto com o produto (a pessoa ainda pode mudar).
+        return { ...item, produtoId: s?.produtoId, ...(s?.fatorConversao && s.fatorConversao !== 1 ? { fatorConversao: String(s.fatorConversao) } : {}) };
+      }),
+    );
   }, [itens, fornecedorId, fornecedorNome]);
 
   // Na foto, assim que a leitura traz os itens e o fornecedor é resolvido, já tenta identificar sozinho.
   const autoIdentificadoRef = useRef(false);
   useEffect(() => {
-    if (origem !== "foto" || compra || autoIdentificadoRef.current) return;
-    if (!dadosExtraidos?.itens?.length || resolvendoFornecedor || !itens[0]?.descricao) return;
+    if (origem === "manual" || compra || autoIdentificadoRef.current) return;
+    if (!(dadosExtraidos?.itens?.length || dadosNfe?.itens.length) || resolvendoFornecedor || !itens[0]?.descricao) return;
     autoIdentificadoRef.current = true;
     setIdentificando(true);
     identificar()
       .catch(() => undefined)
       .finally(() => setIdentificando(false));
-  }, [origem, compra, dadosExtraidos, resolvendoFornecedor, itens, identificar]);
+  }, [origem, compra, dadosExtraidos, dadosNfe, resolvendoFornecedor, itens, identificar]);
 
   async function abrirIdentificacao() {
     setErro(null);
@@ -394,6 +451,13 @@ export function CompraForm({ compra, dadosExtraidos, comprovanteUrl = "", origem
             <Input label="Cód. do fornecedor" value={item.codigoFornecedor} onChange={(e) => atualizarItem(indice, "codigoFornecedor", e.target.value)} />
             <Input label="Qtde" inputMode="decimal" value={item.quantidade} onChange={(e) => atualizarItem(indice, "quantidade", e.target.value)} />
             <Input label="Un." value={item.unidade} onChange={(e) => atualizarItem(indice, "unidade", e.target.value)} />
+            <Input label="Cód. de barras" inputMode="numeric" value={item.codigoBarras} onChange={(e) => atualizarItem(indice, "codigoBarras", e.target.value.replace(/\D/g, "").slice(0, 14))} />
+            <Input
+              label={`1 ${item.unidade.trim() || "un."} = quantas unidades no meu estoque?`}
+              inputMode="decimal"
+              value={item.fatorConversao}
+              onChange={(e) => atualizarItem(indice, "fatorConversao", e.target.value)}
+            />
             <Input label="Valor un. (R$)" inputMode="decimal" value={item.valorUnitario} onChange={(e) => atualizarItem(indice, "valorUnitario", e.target.value)} />
             <Input label="Desconto (R$)" inputMode="decimal" value={item.desconto} onChange={(e) => atualizarItem(indice, "desconto", e.target.value)} />
             <div className="flex flex-col justify-end gap-1 text-sm">
@@ -412,6 +476,11 @@ export function CompraForm({ compra, dadosExtraidos, comprovanteUrl = "", origem
             />
             <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 md:col-span-12">
               <span className="text-xs">
+                {numero(item.fatorConversao) > 0 && numero(item.fatorConversao) !== 1 && (
+                  <span className="mr-2 text-muted tabular-nums">
+                    Entra no estoque: {(itensCalculados[indice]?.quantidade ?? 0) * numero(item.fatorConversao)} un.
+                  </span>
+                )}
                 {item.descricao.trim() === "" ? null : item.produtoId ? (
                   <Badge tom="success">{`Produto: ${produtos.find((p) => p.id === item.produtoId)?.nome ?? "identificado"}`}</Badge>
                 ) : (
@@ -516,6 +585,8 @@ export function CompraForm({ compra, dadosExtraidos, comprovanteUrl = "", origem
             codigoFornecedor: i.codigoFornecedor || undefined,
             unidade: i.unidade || undefined,
             quantidade: itensCalculados[indice]?.quantidade ?? 0,
+            codigoBarras: i.codigoBarras || undefined,
+            fatorConversao: numero(i.fatorConversao) > 0 ? numero(i.fatorConversao) : 1,
             produtoId: i.produtoId,
           }))}
           produtos={produtos}
@@ -526,8 +597,8 @@ export function CompraForm({ compra, dadosExtraidos, comprovanteUrl = "", origem
             await recarregarProdutos();
             return novo.id;
           }}
-          onConfirmar={(escolhas) => {
-            setItens((atual) => atual.map((item, i) => ({ ...item, produtoId: escolhas[i] })));
+          onConfirmar={(escolhas, fatores) => {
+            setItens((atual) => atual.map((item, i) => ({ ...item, produtoId: escolhas[i], fatorConversao: String(fatores[i] ?? 1) })));
             setModalProdutos(false);
           }}
           onFechar={() => setModalProdutos(false)}

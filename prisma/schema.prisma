@@ -82,8 +82,9 @@ model ContaFinanceira {
   empresaId                String
   empresa                  Empresa       @relation(fields: [empresaId], references: [id])
   tipo                     TipoContaDb
-  obraId                   String
-  obra                     Obra          @relation(fields: [obraId], references: [id])
+  /// Null = despesa geral, sem projeto (só conta a pagar). Conta a receber sempre tem projeto.
+  obraId                   String?
+  obra                     Obra?         @relation(fields: [obraId], references: [id], onDelete: Restrict)
   valor                    Float
   dataLancamento           String
   dataVencimento           String
@@ -713,6 +714,8 @@ model Produto {
   sku           String?
   categoria     String?
   unidade       String?
+  /// GTIN/EAN (só dígitos). Quando a nota traz o mesmo código, o item é identificado sozinho. Único por empresa.
+  codigoBarras  String?
   /// Média ponderada pela quantidade, recalculada a cada entrada (RF-08 do PRD) — nunca em saída/ajuste.
   custoMedio    Float?
   estoqueMinimo Float?
@@ -727,6 +730,7 @@ model Produto {
   vinculoProdutos VinculoProduto[]
 
   @@unique([empresaId, sku])
+  @@unique([empresaId, codigoBarras])
   @@index([empresaId])
   @@index([nome])
 }
@@ -1730,6 +1734,7 @@ model Compra {
   @@unique([empresaId, numero])
   @@index([empresaId, status])
   @@index([fornecedorId])
+  @@index([empresaId, chaveAcesso])
 }
 
 model CompraItem {
@@ -1741,7 +1746,11 @@ model CompraItem {
   /// Código do produto no fornecedor (do XML/nota), quando houver.
   codigoFornecedor String?
   ncm              String?
+  /// GTIN/EAN do item na nota (só dígitos), quando houver.
+  codigoBarras     String?
   unidade          String?
+  /// Quantas unidades do MEU estoque há em 1 unidade da nota (1 caixa com 12 → 12). Padrão 1.
+  fatorConversao   Float    @default(1)
   quantidade       Float
   valorUnitario    Float
   desconto         Float    @default(0)
@@ -1766,6 +1775,8 @@ model VinculoProduto {
   chave           String
   produtoId       String
   produto         Produto @relation(fields: [produtoId], references: [id], onDelete: Cascade)
+  /// Conversão lembrada deste item deste fornecedor: unidades do meu estoque por unidade da nota.
+  fatorConversao  Float   @default(1)
   atualizadoEm    String
 
   @@unique([empresaId, fornecedorChave, chave])

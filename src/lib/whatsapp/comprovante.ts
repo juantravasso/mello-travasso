@@ -127,17 +127,20 @@ export function textoBaixaFeita(d: DadosComprovante & { conta: ContaCandidata; l
   ].join("\n");
 }
 
+/** Última opção da lista de projetos: gasto que não é de projeto nenhum (combustível, escritório…). */
+export const ROTULO_SEM_PROJETO = "Nenhum (despesa geral)";
+
 export function textoPerguntaProjeto(projetos: readonly { nome: string }[]): string {
-  return ["Para qual projeto?", "", lista(projetos.map((p) => p.nome)), "", "Responda só com o número, ou CANCELAR."].join("\n");
+  return ["Para qual projeto?", "", lista([...projetos.map((p) => p.nome), ROTULO_SEM_PROJETO]), "","Responda só com o número, ou CANCELAR."].join("\n");
 }
 
 export function textoEscolhaInvalida(max: number): string {
   return `Não entendi. Responda com um número de 1 a ${max}, ou CANCELAR.`;
 }
 
-export function textoContaLancada(d: DadosComprovante & { projeto: string; baixada: boolean; link: string }): string {
+export function textoContaLancada(d: DadosComprovante & { projeto: string | null; baixada: boolean; link: string }): string {
   return [
-    `Lançado: ${d.rotuloCategoria ?? "gasto"} de ${real(d.valor)} para ${d.favorecido}, no projeto ${d.projeto}.`,
+    `Lançado: ${d.rotuloCategoria ?? "gasto"} de ${real(d.valor)} para ${d.favorecido}, ${d.projeto ? `no projeto ${d.projeto}` : "sem projeto (despesa geral)"}.`,
     d.baixada ? "A conta já entrou como paga, com o comprovante anexado." : "A conta entrou em aberto, com o comprovante anexado: confira e dê baixa no app.",
     `Ver ou corrigir: ${d.link}`,
   ].join("\n");

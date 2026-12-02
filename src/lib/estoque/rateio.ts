@@ -71,7 +71,7 @@ export function destinoPrincipal(rateios: readonly Rateio[]): string | undefined
 }
 
 export interface ContaComRateio {
-  obraId: string;
+  obraId?: string;
   valor: number;
   rateios?: readonly Rateio[];
 }

@@ -34,6 +34,7 @@ export default function NovoFuncionarioPage() {
 
   const [nome, setNome] = useState("");
   const [cargo, setCargo] = useState("");
+  const [cargoEscolhido, setCargoEscolhido] = useState<CargoItem | null>(null);
   const [telefone, setTelefone] = useState("");
   const [email, setEmail] = useState("");
   // Usuário de entrada: sugerido pelo primeiro nome, editável (dois "João" na mesma empresa precisam de usuários diferentes).
@@ -61,13 +62,16 @@ export default function NovoFuncionarioPage() {
 
   function aoEscolherCargo(nomeCargo: string, c: CargoItem | null) {
     setCargo(nomeCargo);
+    setCargoEscolhido(c);
     // O cargo traz os módulos de partida; a pessoa pode ajustar logo abaixo.
     if (c) setModulos(c.modulos);
   }
 
-  const valido = nome.trim() !== "" && cargo.trim() !== "";
+  const valido = nome.trim() !== "";
   const usuarioFinal = normalizarUsuarioLogin(usuarioEditado ? usuario : sugerirUsuarioLogin(nome));
-  const acessoValido = !comAcesso || (usuarioFinal.length >= 2 && modulos.length > 0 && senhaDoDono !== "");
+  // Com cargo escolhido, vale o que o cargo libera (os módulos já vêm marcados e podem ser ajustados); sem cargo, marque ao menos um.
+  const temPermissao = modulos.length > 0 || (cargoEscolhido?.modulos.length ?? 0) > 0;
+  const acessoValido = !comAcesso || (usuarioFinal.length >= 2 && temPermissao && senhaDoDono !== "");
 
   async function salvar() {
     if (!valido || !acessoValido) return;
@@ -192,6 +196,11 @@ export default function NovoFuncionarioPage() {
                   />
                   <p className="mt-1 text-xs text-muted">O primeiro nome, sem acento. Se já houver alguém com o mesmo usuário na empresa, escolha outro (ex.: joaos).</p>
                 </div>
+                <p className="text-xs text-muted">
+                  {cargoEscolhido && cargoEscolhido.modulos.length > 0
+                    ? `Vale o que o cargo "${cargoEscolhido.nome}" libera. Marque ou desmarque abaixo só se esta pessoa for diferente.`
+                    : "Sem cargo com permissões, marque ao menos um módulo."}
+                </p>
                 <SeletorModulos disponiveis={disponiveis} selecionados={modulos} aoMudar={setModulos} desabilitado={salvando} />
                 <Input
                   label="Sua senha (para confirmar)"

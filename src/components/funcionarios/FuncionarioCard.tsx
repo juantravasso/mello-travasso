@@ -18,7 +18,7 @@ export function FuncionarioCard({ funcionario, obra }: { funcionario: Funcionari
         </div>
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium">{funcionario.nome}</p>
-          <p className="truncate text-sm text-muted">{funcionario.cargo}</p>
+          <p className="truncate text-sm text-muted">{funcionario.cargo || "Sem cargo"}</p>
           {obra && <p className="truncate text-xs text-muted">{obra.nome}</p>}
         </div>
         <div className="flex flex-shrink-0 flex-col items-end gap-1">

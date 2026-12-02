@@ -3,7 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { sugerirUsuarioLogin } from "@/lib/auth/usuarioLogin";
 import { exigirGestaoEscritaAction, exigirGestaoAction } from "@/lib/auth/dal";
-import { ACESSO } from "@/lib/auth/modulos";
+import { ACESSO, normalizarModulos } from "@/lib/auth/modulos";
 import { novoFuncionarioSchema, atualizarFuncionarioSchema, statusFuncionarioSchema } from "@/lib/validacao/funcionarios";
 import type { AcessoTemporario, FiltrosFuncionario, Funcionario, NovoFuncionarioInput, ResultadoAction, StatusFuncionario } from "@/types";
 import type { ModuloChave } from "@/lib/auth/modulos";
@@ -136,8 +136,16 @@ export async function criarFuncionarioComAcesso(
       if (!obra) throw new ErroDeNegocio("Projeto não encontrado.");
     }
 
+    // Permissões: as marcadas valem; sem nenhuma marcada, vale o que o cargo escolhido libera (cópia no momento do cadastro).
+    let modulos = acesso.modulos;
+    if (modulos.length === 0 && parsed.data.cargo) {
+      const cargo = await prisma.cargo.findFirst({ where: { empresaId: sessao.empresaId, nome: { equals: parsed.data.cargo, mode: "insensitive" } }, select: { modulos: true } });
+      modulos = normalizarModulos(cargo?.modulos ?? []);
+    }
+    if (modulos.length === 0) throw new ErroDeNegocio("Escolha um cargo que tenha permissões ou marque ao menos um módulo para esta pessoa.");
+
     const ctx = { usuarioId: sessao.usuarioId, empresaId: sessao.empresaId };
-    const criado = await usuarios.criar(ctx, { nome: parsed.data.nome, usuario: acesso.usuario ?? sugerirUsuarioLogin(parsed.data.nome), email: parsed.data.email, modulos: acesso.modulos }, acesso.senhaDoDono);
+    const criado = await usuarios.criar(ctx, { nome: parsed.data.nome, usuario: acesso.usuario ?? sugerirUsuarioLogin(parsed.data.nome), email: parsed.data.email, modulos }, acesso.senhaDoDono);
     const agora = new Date().toISOString();
     try {
       const registro = await prisma.funcionario.create({

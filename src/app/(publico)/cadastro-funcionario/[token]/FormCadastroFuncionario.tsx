@@ -82,7 +82,7 @@ export function FormCadastroFuncionario({
         </p>
       )}
 
-      <Button type="submit" disabled={enviando || !ciente || nome.trim().length < 2 || cargo.trim().length < 2}>
+      <Button type="submit" disabled={enviando || !ciente || nome.trim().length < 2}>
         {enviando ? "Enviando…" : "Enviar meu cadastro"}
       </Button>
     </form>

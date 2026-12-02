@@ -304,7 +304,7 @@ function ModalRevisar({ convite, aoFechar, aoConcluir }: { convite: ConviteFunci
           <Button variante="outline" className="flex-1" onClick={aoFechar} disabled={ocupado}>
             Fechar
           </Button>
-          <Button className="flex-1" onClick={() => void aprovar()} disabled={ocupado || nome.trim().length < 1 || cargo.trim().length < 1 || !dataAdmissao}>
+          <Button className="flex-1" onClick={() => void aprovar()} disabled={ocupado || nome.trim().length < 1 || !dataAdmissao}>
             {ocupado ? "Salvando…" : "Aprovar funcionário"}
           </Button>
         </div>

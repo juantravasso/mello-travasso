@@ -13,7 +13,7 @@ export const criarConviteFuncionarioSchema = z
 export const cadastroPublicoFuncionarioSchema = z
   .object({
     nome: z.string().trim().min(2, "Informe o seu nome completo.").max(160),
-    cargo: z.string().trim().min(2, "Informe o seu cargo ou função.").max(160),
+    cargo: z.string().trim().max(160).default(""),
     telefone: z.preprocess(vazioParaUndefined, z.string().trim().max(30).optional()),
     email: z.preprocess(vazioParaUndefined, z.string().trim().toLowerCase().email("E-mail inválido.").max(180).optional()),
     cpf: z.preprocess(

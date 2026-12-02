@@ -2,7 +2,8 @@ import { z } from "zod";
 
 const camposFuncionario = {
   nome: z.string().trim().min(1, "Informe o nome").max(160),
-  cargo: z.string().trim().min(1, "Informe o cargo").max(160),
+  // Opcional: sem cargo o campo fica vazio.
+  cargo: z.string().trim().max(160).default(""),
   telefone: z.string().trim().max(30).optional(),
   email: z.string().trim().max(180).optional(),
   cpf: z.string().trim().max(20).optional(),

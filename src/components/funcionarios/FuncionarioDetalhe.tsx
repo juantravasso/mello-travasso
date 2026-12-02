@@ -42,7 +42,7 @@ export function FuncionarioDetalhe({ funcionarioId }: { funcionarioId: string })
         </div>
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-lg font-semibold">{funcionario.nome}</h2>
-          <p className="truncate text-sm text-muted">{funcionario.cargo}</p>
+          <p className="truncate text-sm text-muted">{funcionario.cargo || "Sem cargo"}</p>
         </div>
         <StatusFuncionarioBadge status={funcionario.status} />
       </Card>

@@ -40,8 +40,8 @@ function lerDados(json: Prisma.JsonValue | null): DadosCadastroFuncionario | und
   const texto = (v: unknown) => (typeof v === "string" && v ? v : undefined);
   const nome = texto(d.nome);
   const cargo = texto(d.cargo);
-  if (!nome || !cargo) return undefined;
-  return { nome, cargo, telefone: texto(d.telefone), email: texto(d.email), cpf: texto(d.cpf) };
+  if (!nome) return undefined;
+  return { nome, cargo: cargo ?? "", telefone: texto(d.telefone), email: texto(d.email), cpf: texto(d.cpf) };
 }
 
 export async function criarConvite(ctx: ContextoConvite, entrada: unknown, urlBase: string): Promise<ConviteFuncionarioCriado> {

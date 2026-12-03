@@ -367,215 +367,306 @@ export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = 
   }
 
   const rotuloDestinoGeral = obraId === deposito?.id ? "Depósito" : (obras.find((o) => o.id === obraId)?.nome ?? "—");
+  const [aba, setAba] = useState<"cabecalho" | "itens" | "financeiro">(compra || origem === "manual" ? "cabecalho" : "itens");
+  const quantidadeItens = itens.filter((i) => i.descricao.trim()).length;
+  const pendencias = [
+    fornecedorNome.trim() === "" && "informe o fornecedor",
+    obraId === "" && "escolha o destino padrão",
+    quantidadeItens === 0 && "adicione ao menos um item",
+    semProduto > 0 && `identifique ${semProduto} produto(s)`,
+  ].filter(Boolean) as string[];
+  const ROTULO_ORIGEM = { xml: "XML da nota", foto: "Foto da nota", manual: "Lançamento manual" } as const;
+  const origemAtual = compra?.origem ?? origem;
+  const campoItem = "flex min-w-0 flex-col";
+  const abas = [
+    { chave: "cabecalho", rotulo: "Cabeçalho", alerta: fornecedorNome.trim() === "" },
+    { chave: "itens", rotulo: `Itens (${quantidadeItens})`, alerta: semProduto > 0 },
+    { chave: "financeiro", rotulo: "Financeiro", alerta: false },
+  ] as const;
 
   return (
     <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        {compra ? <Badge tom="warning">Rascunho</Badge> : <Badge tom="info">Nova compra</Badge>}
+        <Badge tom="neutral">{ROTULO_ORIGEM[origemAtual]}</Badge>
+        {compra && <span className="text-sm text-muted">Compra {formatarNumeroCompra(compra.numero)}: nada foi para o estoque nem para as contas ainda.</span>}
+      </div>
+
       {(comprovanteUrl || compra?.comprovanteUrl) && (
         <div className="flex gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={compra?.comprovanteUrl || comprovanteUrl} alt="Nota fotografada" className="h-24 w-20 flex-shrink-0 rounded-lg border border-border object-cover" />
           <div className="flex flex-1 flex-col justify-center gap-1 text-sm text-muted">
             {avisoLeitura && <p>{avisoLeitura}</p>}
-            {dadosExtraidos && !avisoLeitura && (
-              <p>Confiança da leitura: {Math.round(dadosExtraidos.confiancaExtracao * 100)}%. Revise os campos destacados e os valores.</p>
-            )}
+            {dadosExtraidos && !avisoLeitura && <p>Confiança da leitura: {Math.round(dadosExtraidos.confiancaExtracao * 100)}%. Revise os campos destacados e os valores.</p>}
             {identificando && <p>Procurando os produtos no seu estoque…</p>}
           </div>
         </div>
       )}
+      {dadosNfe && !compra && (
+        <p role="status" className="rounded-lg border border-info bg-info-bg px-3 py-2 text-sm text-info">
+          Nota {dadosNfe.numeroNf} de {dadosNfe.fornecedorNome}: {dadosNfe.itens.length} item(ns), total {formatarMoeda(dadosNfe.valorTotalNota)}
+          {dadosNfe.parcelas.length > 1 ? `, em ${dadosNfe.parcelas.length} parcelas` : ""}. Confira, identifique os produtos e efetive.
+          {identificando && " Procurando os produtos no seu estoque…"}
+        </p>
+      )}
 
-      {compra && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tom="warning">Rascunho</Badge>
-          <span className="text-sm text-muted">Compra {formatarNumeroCompra(compra.numero)}: nada foi para o estoque nem para as contas ainda.</span>
+      <div role="tablist" aria-label="Partes da compra" className="inline-flex w-full rounded-lg border border-border bg-surface p-1">
+        {abas.map((a) => (
+          <button
+            key={a.chave}
+            type="button"
+            role="tab"
+            aria-selected={aba === a.chave}
+            onClick={() => setAba(a.chave)}
+            className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium transition-colors ${aba === a.chave ? "bg-primary text-primary-foreground" : "text-muted hover:text-foreground"}`}
+          >
+            {a.rotulo}
+            {a.alerta && <span aria-label="pendente" className="h-2 w-2 rounded-full bg-warning" />}
+          </button>
+        ))}
+      </div>
+
+      {aba === "cabecalho" && (
+        <Card className="flex flex-col gap-4">
+          <SelectFornecedor
+            label="Fornecedor"
+            fornecedores={fornecedores}
+            fornecedorId={fornecedorId}
+            nomeSugerido={fornecedorNome}
+            onSelecionar={(f) => {
+              setFornecedorId(f.id);
+              setFornecedorNome(f.nome);
+              setSugestoes([]);
+            }}
+            onCriar={(nome) => criarFornecedor({ nome })}
+            onAtualizar={atualizarFornecedor}
+          />
+          {resolvendoFornecedor && <p className="-mt-2 text-xs text-muted">Identificando fornecedor…</p>}
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Input label="Número da NF" value={numeroNf} onChange={(e) => setNumeroNf(e.target.value)} destaque={camposDestacados.includes("numeroNf")} />
+            <Input label="Série" value={serie} onChange={(e) => setSerie(e.target.value)} />
+            <Input label="Emissão da NF" type="date" value={dataEmissao} onChange={(e) => setDataEmissao(e.target.value)} destaque={camposDestacados.includes("data")} />
+            <Input label="Data da compra" type="date" value={dataCompra} onChange={(e) => setDataCompra(e.target.value)} />
+          </div>
+          <Input
+            label="Chave de acesso (44 números)"
+            inputMode="numeric"
+            value={chaveAcesso}
+            onChange={(e) => setChaveAcesso(e.target.value.replace(/\D/g, "").slice(0, 44))}
+            placeholder="Opcional. A mesma nota não entra duas vezes."
+          />
+          <SelectProjeto
+            label="Para onde vão os itens (padrão)"
+            value={obraId}
+            onChange={setObraId}
+            opcoes={opcoesDeDestino}
+            criarObra={criarObra}
+            atualizarObra={atualizarObra}
+            rotuloVazio="Selecione o destino"
+          />
+          <Textarea label="Observação (opcional)" value={observacao} onChange={(e) => setObservacao(e.target.value)} />
+          <div className="flex justify-end">
+            <Button variante="outline" tamanho="sm" onClick={() => setAba("itens")}>
+              Próximo: itens
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {aba === "itens" && (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-muted">
+              {semProduto > 0 ? `${semProduto} de ${quantidadeItens} item(ns) ainda sem produto do estoque.` : quantidadeItens > 0 ? "Todos os itens estão ligados a um produto." : "Nenhum item ainda."}
+            </p>
+            <div className="flex gap-2">
+              <Button variante={semProduto > 0 ? "primary" : "outline"} tamanho="sm" onClick={() => void abrirIdentificacao()} disabled={quantidadeItens === 0}>
+                {semProduto > 0 ? `Identificar produtos (${semProduto})` : "Rever identificação"}
+              </Button>
+              <Button variante="outline" tamanho="sm" onClick={() => setItens((a) => [...a, itemVazio()])}>
+                + Adicionar item
+              </Button>
+            </div>
+          </div>
+
+          {itens.map((item, indice) => {
+            const calculado = itensCalculados[indice];
+            const fator = numero(item.fatorConversao) > 0 ? numero(item.fatorConversao) : 1;
+            const nomeProduto = produtos.find((p) => p.id === item.produtoId)?.nome;
+            const preenchido = item.descricao.trim() !== "";
+            return (
+              <Card key={indice} className="flex flex-col gap-3">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-xs font-medium text-muted">Item {indice + 1}</span>
+                  <div className="flex items-center gap-2">
+                    {preenchido && (item.produtoId ? <Badge tom="success">{`Produto: ${nomeProduto ?? "identificado"}`}</Badge> : <Badge tom="danger">Sem produto do estoque</Badge>)}
+                    {itens.length > 1 && (
+                      <Button variante="ghost" tamanho="sm" onClick={() => setItens((a) => a.filter((_, i) => i !== indice))} aria-label={`Remover item ${indice + 1}`}>
+                        Remover
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-12">
+                  <div className={`${campoItem} col-span-2 md:col-span-6`}>
+                    <Input label="Descrição" value={item.descricao} onChange={(e) => atualizarItem(indice, "descricao", e.target.value)} destaque={camposDestacados.includes("itens")} />
+                  </div>
+                  <div className={`${campoItem} md:col-span-3`}>
+                    <Input label="Cód. do fornecedor" value={item.codigoFornecedor} onChange={(e) => atualizarItem(indice, "codigoFornecedor", e.target.value)} />
+                  </div>
+                  <div className={`${campoItem} md:col-span-3`}>
+                    <Input label="Cód. de barras" inputMode="numeric" value={item.codigoBarras} onChange={(e) => atualizarItem(indice, "codigoBarras", e.target.value.replace(/\D/g, "").slice(0, 14))} />
+                  </div>
+
+                  <div className={`${campoItem} md:col-span-2`}>
+                    <Input label="Quantidade" inputMode="decimal" value={item.quantidade} onChange={(e) => atualizarItem(indice, "quantidade", e.target.value)} />
+                  </div>
+                  <div className={`${campoItem} md:col-span-2`}>
+                    <Input label="Unidade" value={item.unidade} onChange={(e) => atualizarItem(indice, "unidade", e.target.value)} />
+                  </div>
+                  <div className={`${campoItem} md:col-span-3`}>
+                    <Input label="Valor unitário (R$)" inputMode="decimal" value={item.valorUnitario} onChange={(e) => atualizarItem(indice, "valorUnitario", e.target.value)} />
+                  </div>
+                  <div className={`${campoItem} md:col-span-3`}>
+                    <Input label="Desconto (R$)" inputMode="decimal" value={item.desconto} onChange={(e) => atualizarItem(indice, "desconto", e.target.value)} />
+                  </div>
+                  <div className={`${campoItem} col-span-2 justify-end md:col-span-2`}>
+                    <span className="text-sm font-medium text-foreground">Total</span>
+                    <span className="flex h-11 items-center text-base font-semibold tabular-nums">{formatarMoeda(calculado?.valorTotal ?? 0)}</span>
+                  </div>
+                </div>
+
+                <div className="grid gap-3 rounded-lg bg-surface-2 p-3 md:grid-cols-2">
+                  <div className="flex flex-col gap-1">
+                    <Input
+                      label={`1 ${item.unidade.trim() || "un."} da nota = quantas unidades do seu estoque?`}
+                      inputMode="decimal"
+                      value={item.fatorConversao}
+                      onChange={(e) => atualizarItem(indice, "fatorConversao", e.target.value)}
+                    />
+                    <p className="text-xs text-muted tabular-nums">
+                      {fator === 1
+                        ? "Sem conversão: entra no estoque do jeito que está na nota."
+                        : `Entram ${Math.round((calculado?.quantidade ?? 0) * fator * 1000) / 1000} unidades no estoque, a ${formatarMoeda(((calculado?.valorTotal ?? 0) / Math.max((calculado?.quantidade ?? 0) * fator, 1e-9)) || 0)} cada.`}
+                    </p>
+                  </div>
+                  <SelectProjeto
+                    label="Vai para"
+                    value={item.obraId}
+                    onChange={(novo) => atualizarItem(indice, "obraId", novo)}
+                    opcoes={opcoesDeDestino}
+                    criarObra={criarObra}
+                    atualizarObra={atualizarObra}
+                    vazioEscolhivel
+                    rotuloVazio={`Igual ao padrão (${rotuloDestinoGeral})`}
+                  />
+                </div>
+              </Card>
+            );
+          })}
         </div>
       )}
 
-      <Card className="flex flex-col gap-3">
-        <h2 className="font-medium text-foreground">Cabeçalho</h2>
-        <SelectFornecedor
-          label="Fornecedor"
-          fornecedores={fornecedores}
-          fornecedorId={fornecedorId}
-          nomeSugerido={fornecedorNome}
-          onSelecionar={(f) => {
-            setFornecedorId(f.id);
-            setFornecedorNome(f.nome);
-            setSugestoes([]);
-          }}
-          onCriar={(nome) => criarFornecedor({ nome })}
-          onAtualizar={atualizarFornecedor}
-        />
-        {resolvendoFornecedor && <p className="text-xs text-muted">Identificando fornecedor…</p>}
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Input label="Número da NF" value={numeroNf} onChange={(e) => setNumeroNf(e.target.value)} destaque={camposDestacados.includes("numeroNf")} />
-          <Input label="Série" value={serie} onChange={(e) => setSerie(e.target.value)} />
-          <Input label="Emissão da NF" type="date" value={dataEmissao} onChange={(e) => setDataEmissao(e.target.value)} destaque={camposDestacados.includes("data")} />
-          <Input label="Data da compra" type="date" value={dataCompra} onChange={(e) => setDataCompra(e.target.value)} />
-        </div>
-        <Input
-          label="Chave de acesso (44 números)"
-          inputMode="numeric"
-          value={chaveAcesso}
-          onChange={(e) => setChaveAcesso(e.target.value.replace(/\D/g, "").slice(0, 44))}
-          placeholder="Opcional"
-        />
-        <SelectProjeto
-          label="Destino padrão dos itens"
-          value={obraId}
-          onChange={(novo) => {
-            setObraId(novo);
-          }}
-          opcoes={opcoesDeDestino}
-          criarObra={criarObra}
-          atualizarObra={atualizarObra}
-          rotuloVazio="Selecione o projeto"
-        />
-      </Card>
-
-      <Card className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-medium text-foreground">Itens ({itens.length})</h2>
-          <div className="flex gap-2">
-            <Button variante="outline" tamanho="sm" onClick={() => void abrirIdentificacao()} disabled={!itens.some((i) => i.descricao.trim())}>
-              {semProduto > 0 ? `Identificar produtos (${semProduto})` : itens.some((i) => i.descricao.trim()) ? "Rever identificação" : "Identificar produtos"}
-            </Button>
-            <Button variante="ghost" tamanho="sm" onClick={() => setItens((a) => [...a, itemVazio()])}>
-              + Adicionar item
-            </Button>
+      {aba === "financeiro" && (
+        <Card className="flex flex-col gap-4">
+          <p className="text-sm text-muted">O financeiro é o que vira conta a pagar quando você efetiva a compra.</p>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <Input label="Frete (R$)" inputMode="decimal" value={frete} onChange={(e) => setFrete(e.target.value)} />
+            <Input label="Seguro (R$)" inputMode="decimal" value={seguro} onChange={(e) => setSeguro(e.target.value)} />
+            <Input label="Outras despesas / impostos somados (R$)" inputMode="decimal" value={outras} onChange={(e) => setOutras(e.target.value)} />
           </div>
-        </div>
-        {itens.map((item, indice) => (
-          <div key={indice} className="grid grid-cols-2 gap-2 border-t border-border pt-3 first:border-t-0 first:pt-0 md:grid-cols-12">
-            <Input label="Descrição" className="" value={item.descricao} onChange={(e) => atualizarItem(indice, "descricao", e.target.value)} destaque={camposDestacados.includes("itens")} />
-            <Input label="Cód. do fornecedor" value={item.codigoFornecedor} onChange={(e) => atualizarItem(indice, "codigoFornecedor", e.target.value)} />
-            <Input label="Qtde" inputMode="decimal" value={item.quantidade} onChange={(e) => atualizarItem(indice, "quantidade", e.target.value)} />
-            <Input label="Un." value={item.unidade} onChange={(e) => atualizarItem(indice, "unidade", e.target.value)} />
-            <Input label="Cód. de barras" inputMode="numeric" value={item.codigoBarras} onChange={(e) => atualizarItem(indice, "codigoBarras", e.target.value.replace(/\D/g, "").slice(0, 14))} />
-            <Input
-              label={`1 ${item.unidade.trim() || "un."} = quantas unidades no meu estoque?`}
-              inputMode="decimal"
-              value={item.fatorConversao}
-              onChange={(e) => atualizarItem(indice, "fatorConversao", e.target.value)}
-            />
-            <Input label="Valor un. (R$)" inputMode="decimal" value={item.valorUnitario} onChange={(e) => atualizarItem(indice, "valorUnitario", e.target.value)} />
-            <Input label="Desconto (R$)" inputMode="decimal" value={item.desconto} onChange={(e) => atualizarItem(indice, "desconto", e.target.value)} />
-            <div className="flex flex-col justify-end gap-1 text-sm">
-              <span className="font-medium text-foreground">Total</span>
-              <span className="flex h-11 items-center font-semibold tabular-nums">{formatarMoeda(itensCalculados[indice]?.valorTotal ?? 0)}</span>
+          <dl className="grid grid-cols-2 gap-3 rounded-lg bg-surface-2 p-3 text-sm tabular-nums md:grid-cols-4">
+            <div>
+              <dt className="text-muted">Produtos</dt>
+              <dd className="font-medium">{formatarMoeda(totais.valorProdutos)}</dd>
             </div>
-            <SelectProjeto
-              label="Vai para"
-              value={item.obraId}
-              onChange={(novo) => atualizarItem(indice, "obraId", novo)}
-              opcoes={opcoesDeDestino}
-              criarObra={criarObra}
-              atualizarObra={atualizarObra}
-              vazioEscolhivel
-              rotuloVazio={`Igual ao padrão (${rotuloDestinoGeral})`}
+            <div>
+              <dt className="text-muted">Descontos já abatidos</dt>
+              <dd className="font-medium">{formatarMoeda(totais.descontoTotal)}</dd>
+            </div>
+            <div>
+              <dt className="text-muted">Itens</dt>
+              <dd className="font-medium">{quantidadeItens}</dd>
+            </div>
+            <div>
+              <dt className="text-muted">Total da NF</dt>
+              <dd className="text-base font-semibold">{formatarMoeda(totais.valorTotal)}</dd>
+            </div>
+          </dl>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <SelectComCriacao
+              label="Forma de pagamento (opcional)"
+              rotuloVazio="Completar depois"
+              opcional
+              value={formaPagamento}
+              onChange={(v) => {
+                setFormaPagamento(v);
+                if (!FORMAS_PAGAMENTO_PARCELAVEIS.includes(v)) setParcelas(null);
+              }}
+              opcoes={formasCatalogo.opcoes}
+              onCriar={formasCatalogo.criar}
+              onRenomear={formasCatalogo.renomear}
+              tituloModal="Nova forma de pagamento"
             />
-            <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 md:col-span-12">
-              <span className="text-xs">
-                {numero(item.fatorConversao) > 0 && numero(item.fatorConversao) !== 1 && (
-                  <span className="mr-2 text-muted tabular-nums">
-                    Entra no estoque: {(itensCalculados[indice]?.quantidade ?? 0) * numero(item.fatorConversao)} un.
-                  </span>
-                )}
-                {item.descricao.trim() === "" ? null : item.produtoId ? (
-                  <Badge tom="success">{`Produto: ${produtos.find((p) => p.id === item.produtoId)?.nome ?? "identificado"}`}</Badge>
-                ) : (
-                  <Badge tom="danger">Sem produto do sistema</Badge>
-                )}
-              </span>
-              {itens.length > 1 && (
-                <Button variante="ghost" tamanho="sm" onClick={() => setItens((a) => a.filter((_, i) => i !== indice))}>
-                  Remover item
-                </Button>
+            <SelectComCriacao
+              label="Categoria (opcional)"
+              rotuloVazio="Completar depois"
+              opcional
+              value={categoria}
+              onChange={(v) => setCategoria(v)}
+              opcoes={categoriasCatalogo.opcoes}
+              onCriar={categoriasCatalogo.criar}
+              onRenomear={categoriasCatalogo.renomear}
+              tituloModal="Nova categoria"
+            />
+          </div>
+          {(FORMAS_PAGAMENTO_PARCELAVEIS.includes(formaPagamento) || parcelas) && (
+            <div className="flex flex-col gap-2">
+              <Button variante="outline" tamanho="sm" className="w-fit" onClick={() => setModalParcelas(true)} disabled={totais.valorTotal <= 0}>
+                {parcelas ? `Parcelado em ${parcelas.length}x (alterar)` : "Parcelar pagamento"}
+              </Button>
+              {parcelas && (
+                <ul className="divide-y divide-border rounded-lg border border-border text-sm tabular-nums">
+                  {parcelas.map((p, i) => (
+                    <li key={i} className="flex items-center justify-between px-3 py-2">
+                      <span className="text-muted">
+                        {i + 1}/{parcelas.length} · vence {p.dataVencimento.split("-").reverse().join("/")}
+                      </span>
+                      <span className="font-medium">{formatarMoeda(p.valor)}</span>
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
-          </div>
-        ))}
-      </Card>
-
-      <Card className="flex flex-col gap-3">
-        <h2 className="font-medium text-foreground">Valores e pagamento</h2>
-        <div className="grid grid-cols-3 gap-3">
-          <Input label="Frete (R$)" inputMode="decimal" value={frete} onChange={(e) => setFrete(e.target.value)} />
-          <Input label="Seguro (R$)" inputMode="decimal" value={seguro} onChange={(e) => setSeguro(e.target.value)} />
-          <Input label="Outras despesas (R$)" inputMode="decimal" value={outras} onChange={(e) => setOutras(e.target.value)} />
-        </div>
-        <dl className="grid grid-cols-2 gap-2 rounded-lg bg-surface-2 p-3 text-sm tabular-nums md:grid-cols-4">
-          <div>
-            <dt className="text-muted">Produtos</dt>
-            <dd className="font-medium">{formatarMoeda(totais.valorProdutos)}</dd>
-          </div>
-          <div>
-            <dt className="text-muted">Descontos</dt>
-            <dd className="font-medium">{formatarMoeda(totais.descontoTotal)}</dd>
-          </div>
-          <div>
-            <dt className="text-muted">Itens</dt>
-            <dd className="font-medium">{itens.filter((i) => i.descricao.trim()).length}</dd>
-          </div>
-          <div>
-            <dt className="text-muted">Total da NF</dt>
-            <dd className="text-base font-semibold">{formatarMoeda(totais.valorTotal)}</dd>
-          </div>
-        </dl>
-        <SelectComCriacao
-          label="Forma de pagamento (opcional)"
-          rotuloVazio="Completar depois"
-          opcional
-          value={formaPagamento}
-          onChange={(v) => {
-            setFormaPagamento(v);
-            if (!FORMAS_PAGAMENTO_PARCELAVEIS.includes(v)) setParcelas(null);
-          }}
-          opcoes={formasCatalogo.opcoes}
-          onCriar={formasCatalogo.criar}
-          onRenomear={formasCatalogo.renomear}
-          tituloModal="Nova forma de pagamento"
-        />
-        {FORMAS_PAGAMENTO_PARCELAVEIS.includes(formaPagamento) && (
-          <Button variante="outline" tamanho="sm" onClick={() => setModalParcelas(true)} disabled={totais.valorTotal <= 0}>
-            {parcelas ? `Parcelado em ${parcelas.length}x` : "Parcelar pagamento"}
-          </Button>
-        )}
-        <SelectComCriacao
-          label="Categoria (opcional)"
-          rotuloVazio="Completar depois"
-          opcional
-          value={categoria}
-          onChange={(v) => setCategoria(v)}
-          opcoes={categoriasCatalogo.opcoes}
-          onCriar={categoriasCatalogo.criar}
-          onRenomear={categoriasCatalogo.renomear}
-          tituloModal="Nova categoria"
-        />
-        <Textarea label="Observação (opcional)" value={observacao} onChange={(e) => setObservacao(e.target.value)} />
-      </Card>
+          )}
+        </Card>
+      )}
 
       {erro && (
         <p role="alert" className="text-sm text-danger">
           {erro}
         </p>
       )}
-      {semProduto > 0 && (
-        <p className="text-sm text-muted">
-          Faltam {semProduto} item(ns) para identificar. Dá para salvar como rascunho, mas só efetiva depois de identificar todos.
-        </p>
-      )}
 
-      <div className="flex flex-wrap gap-3">
-        <Button variante="outline" onClick={onCancelar ?? (() => router.push("/compras"))} disabled={ocupado !== null}>
-          Cancelar
-        </Button>
-        <Button variante="outline" className="flex-1" onClick={() => void salvar()} disabled={!podeSalvar || ocupado !== null}>
-          {ocupado === "salvar" ? "Salvando…" : "Salvar rascunho"}
-        </Button>
-        <Button className="flex-1" onClick={() => void efetivar()} disabled={!podeSalvar || semProduto > 0 || totais.valorTotal <= 0 || ocupado !== null}>
-          {ocupado === "efetivar" ? "Efetivando…" : "Efetivar compra"}
-        </Button>
+      {/* Barra de ações que acompanha a rolagem; no celular fica acima do menu de baixo. */}
+      <div className="sticky bottom-[4.5rem] z-20 -mx-1 rounded-xl border border-border bg-card/95 px-4 py-3 shadow-lg backdrop-blur md:bottom-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="min-w-0 flex-1 text-sm">
+            <p className="font-semibold tabular-nums">Total {formatarMoeda(totais.valorTotal)}</p>
+            <p className="truncate text-xs text-muted">{pendencias.length > 0 ? `Para efetivar: ${pendencias.join("; ")}.` : "Tudo certo para efetivar."}</p>
+          </div>
+          <Button variante="outline" onClick={onCancelar ?? (() => router.push("/compras"))} disabled={ocupado !== null}>
+            Cancelar
+          </Button>
+          <Button variante="outline" onClick={() => void salvar()} disabled={!podeSalvar || ocupado !== null}>
+            {ocupado === "salvar" ? "Salvando…" : "Salvar rascunho"}
+          </Button>
+          <Button onClick={() => void efetivar()} disabled={!podeSalvar || semProduto > 0 || totais.valorTotal <= 0 || ocupado !== null}>
+            {ocupado === "efetivar" ? "Efetivando…" : "Efetivar compra"}
+          </Button>
+        </div>
       </div>
 
       {modalProdutos && (

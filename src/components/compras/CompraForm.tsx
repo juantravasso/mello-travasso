@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
+import { Select } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
 import { ModalParcelamento, type ParcelaEditavel } from "@/components/contas/ModalParcelamento";
 import { SelectComCriacao } from "@/components/contas/SelectComCriacao";
@@ -366,6 +367,40 @@ export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = 
     }
   }
 
+  /** Liga o item a um produto do estoque. Item ainda sem descrição (lançamento à mão) herda o nome e a unidade do produto. */
+  function vincularProduto(indice: number, produtoId: string | undefined) {
+    setItens((atual) =>
+      atual.map((item, i) => {
+        if (i !== indice) return item;
+        const produto = produtos.find((p) => p.id === produtoId);
+        const semDescricao = item.descricao.trim() === "";
+        return {
+          ...item,
+          produtoId,
+          ...(produto && semDescricao ? { descricao: produto.nome, unidade: produto.unidade ?? item.unidade } : {}),
+        };
+      }),
+    );
+  }
+
+  const [cadastrandoItem, setCadastrandoItem] = useState<number | null>(null);
+  /** Cadastra o item como produto novo do estoque (nome e unidade da nota) e já liga o item a ele. */
+  async function cadastrarProdutoDoItem(indice: number) {
+    const item = itens[indice];
+    if (!item || item.descricao.trim() === "") return;
+    setCadastrandoItem(indice);
+    setErro(null);
+    try {
+      const novo = await estoqueRepositorio.criarProduto({ nome: item.descricao.trim(), unidade: item.unidade.trim() || undefined });
+      await recarregarProdutos();
+      vincularProduto(indice, novo.id);
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    } finally {
+      setCadastrandoItem(null);
+    }
+  }
+
   const rotuloDestinoGeral = obraId === deposito?.id ? "Depósito" : (obras.find((o) => o.id === obraId)?.nome ?? "—");
   const [aba, setAba] = useState<"cabecalho" | "itens" | "financeiro">(compra || origem === "manual" ? "cabecalho" : "itens");
   const quantidadeItens = itens.filter((i) => i.descricao.trim()).length;
@@ -536,6 +571,27 @@ export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = 
                     <span className="text-sm font-medium text-foreground">Total</span>
                     <span className="flex h-11 items-center text-base font-semibold tabular-nums">{formatarMoeda(calculado?.valorTotal ?? 0)}</span>
                   </div>
+                </div>
+
+                <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
+                  <Select label="Produto do meu estoque" value={item.produtoId ?? ""} onChange={(e) => vincularProduto(indice, e.target.value || undefined)}>
+                    <option value="">Nenhum (escolha ou cadastre)</option>
+                    {produtos.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.unidade ? `${p.nome} (${p.unidade})` : p.nome}
+                      </option>
+                    ))}
+                  </Select>
+                  <p className="text-xs text-muted">
+                    {item.produtoId
+                      ? "Fica lembrado: nas próximas notas deste fornecedor, este item (pelo código dele ou pela descrição) já vem ligado a este produto, e pelo código de barras em qualquer fornecedor."
+                      : "Escolha um produto que você já tem, ou cadastre este item como produto novo. O vínculo fica guardado para as próximas notas."}
+                  </p>
+                  {!item.produtoId && (
+                    <Button variante="outline" tamanho="sm" className="w-fit" onClick={() => void cadastrarProdutoDoItem(indice)} disabled={!preenchido || cadastrandoItem !== null}>
+                      {cadastrandoItem === indice ? "Cadastrando…" : "Cadastrar como produto novo"}
+                    </Button>
+                  )}
                 </div>
 
                 <div className="grid gap-3 rounded-lg bg-surface-2 p-3 md:grid-cols-2">

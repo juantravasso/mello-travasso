@@ -14,7 +14,7 @@ import { garantirDeposito } from "./depositoCore.server";
 import { resolverProdutoComTx } from "./estoqueCore.server";
 import { registrarEvento } from "./eventosCore.server";
 import { autorizarChat, type AutorWhatsapp } from "./whatsappAutor.server";
-import { iniciarComprovante } from "./whatsappComprovanteCore.server";
+import { iniciarComprovante, iniciarDestinoCompra } from "./whatsappComprovanteCore.server";
 
 // Foto da nota pelo WhatsApp → rascunho de compra no Depósito. Mesmas barreiras do site (plano com gestão, módulo de
 // captura, perfil publicado, fora do somente leitura, limite de leituras por hora) e a MESMA gravação (salvarCompra).
@@ -167,16 +167,16 @@ export async function processarFotoRecebida(mensagem: MensagemRecebida, deps: De
     const compra = await salvarCompra(ctx, entrada);
     const total = Math.round(entrada.itens.reduce((soma, i) => soma + i.valorTotal, 0) * 100) / 100;
     await registrarEvento(prisma, { tipo: "whatsapp_compra_rascunho", empresaId: autor.empresaId, usuarioId: autor.usuarioId, chave: `whatsapp_compra:${compra.id}` });
-    await responder(
-      textoDoRascunho({
-        numero: formatarNumeroCompra(compra.numero),
-        fornecedor: entrada.fornecedorNome,
-        total,
-        destino: "Depósito",
-        itens: resumoItens,
-        link: `${urlDoSite()}/compras/${compra.id}`,
-      }),
-    );
+    const resumo = {
+      numero: formatarNumeroCompra(compra.numero),
+      fornecedor: entrada.fornecedorNome,
+      total,
+      itens: resumoItens,
+      link: `${urlDoSite()}/compras/${compra.id}`,
+    };
+    // Com projetos cadastrados, pergunta para onde vão os produtos (Depósito ou um projeto); sem projeto, Depósito direto.
+    const pergunta = await iniciarDestinoCompra(autor, { ...resumo, compraId: compra.id, depositoId: destinoId });
+    await responder(pergunta ?? textoDoRascunho({ ...resumo, destino: "Depósito" }));
     return "rascunho";
   } catch (erro) {
     console.error("[whatsapp/foto] falha:", erro instanceof Error ? erro.name : "erro");

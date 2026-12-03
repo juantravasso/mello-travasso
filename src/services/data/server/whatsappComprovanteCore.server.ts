@@ -2,7 +2,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { urlDoSite } from "@/lib/rede/site";
-import { RESPOSTAS_FOTO } from "@/lib/whatsapp/compraPorFoto";
+import { RESPOSTAS_FOTO, textoDoRascunho, textoPerguntaDestino, type ItemDoResumo } from "@/lib/whatsapp/compraPorFoto";
 import { ACESSO, temAlgumModulo } from "@/lib/auth/modulos";
 import {
   candidatasDeBaixa,
@@ -35,7 +35,7 @@ import { autorizarChat, type AutorWhatsapp } from "./whatsappAutor.server";
 
 type Responder = (texto: string) => Promise<unknown>;
 
-export type DesfechoPendencia = "baixado" | "sem_pendencia" | "ignorada" | "cancelado" | "pergunta" | "invalida" | "expirado" | "lancado" | "negado" | "sem_projeto" | "falha";
+export type DesfechoPendencia = "destino" | "baixado" | "sem_pendencia" | "ignorada" | "cancelado" | "pergunta" | "invalida" | "expirado" | "lancado" | "negado" | "sem_projeto" | "falha";
 
 function lerDados(json: Prisma.JsonValue): DadosComprovante {
   return json as unknown as DadosComprovante;
@@ -152,6 +152,90 @@ async function lancar(autor: AutorWhatsapp, pendenciaId: string, dados: DadosCom
 
 const NEGADO: Record<string, string> = { sem_acesso: RESPOSTAS_FOTO.semAcesso, somente_leitura: RESPOSTAS_FOTO.somenteLeitura };
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Destino dos produtos da nota fotografada: a compra nasce como rascunho no Depósito e, se a empresa tem projetos, a
+// pessoa diz para onde vão (Depósito = estoque, para transferir depois; ou direto para um projeto). Mesma pendência
+// (uma por usuário); sem resposta, ficam no Depósito.
+
+interface DadosDestinoCompra {
+  compraId: string;
+  numero: string;
+  fornecedor: string;
+  total: number;
+  itens: ItemDoResumo[];
+  link: string;
+  depositoId: string;
+  projetos: { id: string; nome: string }[];
+}
+
+/** Pergunta o destino dos produtos. Devolve o texto da pergunta, ou null quando não há projeto para escolher. */
+export async function iniciarDestinoCompra(autor: AutorWhatsapp, d: Omit<DadosDestinoCompra, "projetos">, agora: Date = new Date()): Promise<string | null> {
+  const projetos = await projetosAtivos(autor.empresaId);
+  if (projetos.length === 0) return null;
+  const iso = agora.toISOString();
+  const expiraEm = new Date(agora.getTime() + VALIDADE_PENDENCIA_HORAS * 3_600_000).toISOString();
+  const valor = { etapa: "destino_compra", dados: { ...d, projetos } as unknown as Prisma.InputJsonValue, fotoDataUrl: "", expiraEm, atualizadoEm: iso };
+  await prisma.pendenciaWhatsapp.upsert({
+    where: { usuarioId: autor.usuarioId },
+    create: { usuarioId: autor.usuarioId, empresaId: autor.empresaId, criadoEm: iso, ...valor },
+    update: { empresaId: autor.empresaId, ...valor },
+  });
+  return textoPerguntaDestino({ fornecedor: d.fornecedor, total: d.total, quantidadeItens: d.itens.length }, projetos.map((p) => p.nome));
+}
+
+async function responderDestino(
+  pendencia: { id: string; dados: Prisma.JsonValue; expiraEm: string },
+  mensagem: MensagemRecebida,
+  responder: Responder,
+  agora: Date,
+): Promise<DesfechoPendencia> {
+  const d = pendencia.dados as unknown as DadosDestinoCompra;
+  const resumo = (destino: string) => textoDoRascunho({ numero: d.numero, fornecedor: d.fornecedor, total: d.total, destino, itens: d.itens, link: d.link });
+  const max = d.projetos.length + 1;
+  const escolha = lerEscolha(mensagem.texto, max);
+  const cancelar = ehCancelar(mensagem.texto);
+  const pareceResposta = cancelar || /^\s*(?:op[cç][aã]o\s*)?\d{1,2}\s*[.)\-]?\s*$/i.test(mensagem.texto);
+
+  if (pendencia.expiraEm <= agora.toISOString() || cancelar) {
+    await prisma.pendenciaWhatsapp.deleteMany({ where: { id: pendencia.id } });
+    if (pareceResposta) await responder(resumo("Depósito"));
+    return "expirado";
+  }
+  if (escolha === null) {
+    if ((!pareceResposta && mensagem.texto.trim().length > 3) || ehSim(mensagem.texto) || ehNao(mensagem.texto)) return "ignorada";
+    await responder(textoEscolhaInvalida(max));
+    return "invalida";
+  }
+  const autor = await autorizarChat(mensagem.chatId);
+  if (typeof autor === "string") {
+    await prisma.pendenciaWhatsapp.deleteMany({ where: { id: pendencia.id } });
+    if (NEGADO[autor]) await responder(NEGADO[autor]);
+    return "negado";
+  }
+  const consumida = await prisma.pendenciaWhatsapp.deleteMany({ where: { id: pendencia.id } });
+  if (consumida.count === 0) return "sem_pendencia";
+  if (escolha === 1) {
+    await responder(resumo("Depósito"));
+    return "destino";
+  }
+  const escolhido = d.projetos[escolha - 2];
+  // O projeto precisa continuar sendo da empresa e a compra ainda em rascunho (alguém pode ter efetivado no app).
+  const projeto = escolhido ? await prisma.obra.findFirst({ where: { id: escolhido.id, empresaId: autor.empresaId, ehDeposito: false }, select: { id: true, nome: true } }) : null;
+  if (!projeto) {
+    await responder(resumo("Depósito"));
+    return "destino";
+  }
+  const mudou = await prisma.$transaction(async (tx) => {
+    const r = await tx.compra.updateMany({ where: { id: d.compraId, empresaId: autor.empresaId, status: "rascunho" }, data: { obraId: projeto.id, atualizadoEm: agora.toISOString() } });
+    if (r.count === 0) return false;
+    // Só os itens que estavam no destino padrão (o Depósito) mudam; um item já mandado para outro lugar no app fica.
+    await tx.compraItem.updateMany({ where: { compraId: d.compraId, obraId: d.depositoId }, data: { obraId: projeto.id } });
+    return true;
+  });
+  await responder(mudou ? resumo(projeto.nome) : "Esta compra já foi efetivada ou cancelada no app; o destino não mudou.");
+  return "destino";
+}
+
 /**
  * Trata uma mensagem de texto de quem tem pergunta em aberto. Sem pendência, não faz nada (a conversa é do suporte). Com
  * pendência, reage a número e a CANCELAR; texto livre devolve "ignorada" (vai para o assistente).
@@ -162,6 +246,7 @@ export async function responderPendencia(mensagem: MensagemRecebida, enviar: (ch
   if (!vinculo?.verificadoEm) return "sem_pendencia";
   const pendencia = await prisma.pendenciaWhatsapp.findUnique({ where: { usuarioId: vinculo.usuarioId } });
   if (!pendencia) return "sem_pendencia";
+  if (pendencia.etapa === "destino_compra") return responderDestino(pendencia, mensagem, responder, agora);
 
   const dados = lerDados(pendencia.dados);
   // Na etapa "baixa" as opções são as contas candidatas mais "nenhuma: lançar como gasto novo".

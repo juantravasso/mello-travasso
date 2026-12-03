@@ -402,6 +402,31 @@ async function main(): Promise<void> {
     assert.match(f3.enviadas.at(-1)!, /parece pagar/);
   });
 
+  await teste("20. nota com projetos cadastrados: pergunta o destino; escolher o projeto move a compra e os itens; sem resposta fica no Depósito", async () => {
+    const c = await criarConta();
+    const barra = await criarProjeto(c.empresaId, "Casa Barra");
+    const f = falsos();
+    assert.equal(await processarFotoRecebida(foto(c.chatId), f.deps), "rascunho");
+    const pergunta = f.enviadas.at(-1)!;
+    assert.match(pergunta, /Para onde vão os produtos\?/);
+    assert.match(pergunta, /1\. Depósito/);
+    assert.match(pergunta, /2\. Casa Barra/);
+    assert.equal(await responderPendencia(texto(c.chatId, "2"), f.responder), "destino");
+    const compra = await prisma.compra.findFirstOrThrow({ where: { empresaId: c.empresaId }, include: { itens: true } });
+    assert.equal(compra.obraId, barra);
+    assert.ok(compra.itens.every((i) => i.obraId === barra), "os itens vão junto para o projeto");
+    assert.match(f.enviadas.at(-1)!, /Destino: Casa Barra/);
+
+    const outra = await criarConta();
+    await criarProjeto(outra.empresaId, "Casa Barra");
+    const f2 = falsos();
+    await processarFotoRecebida(foto(outra.chatId), f2.deps);
+    assert.equal(await responderPendencia(texto(outra.chatId, "1"), f2.responder), "destino");
+    const noDeposito = await prisma.compra.findFirstOrThrow({ where: { empresaId: outra.empresaId }, include: { obra: true } });
+    assert.equal(noDeposito.obra.ehDeposito, true);
+    assert.match(f2.enviadas.at(-1)!, /Destino: Depósito/);
+  });
+
   await teste("10. limite de leituras por hora vale também pelo WhatsApp", async () => {
     const c = await criarConta();
     const chave = createHash("sha256").update(`ia-extract:${c.empresaId}`).digest("hex");

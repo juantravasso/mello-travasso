@@ -102,12 +102,12 @@ export function textoDoRascunho(r: ResumoRascunho): string {
 }
 
 /** Pergunta para onde vão os produtos da nota: o Depósito (estoque) ou um projeto. A 1ª opção é sempre o Depósito. */
-export function textoPerguntaDestino(r: { fornecedor: string; total: number; quantidadeItens: number }, projetos: readonly string[]): string {
+export function textoPerguntaDestino(r: { fornecedor: string; total: number; quantidadeItens: number }, projetos: readonly string[], podeCriar = false): string {
   return [
     `Li a nota de ${r.fornecedor}: ${r.quantidadeItens} ${r.quantidadeItens === 1 ? "item" : "itens"}, total ${real(r.total)}.`,
     "Para onde vão os produtos?",
     "",
-    ["Depósito (estoque, para usar depois)", ...projetos].map((t, i) => `${i + 1}. ${t}`).join("\n"),
+    ["Depósito (estoque, para usar depois)", ...projetos, ...(podeCriar ? ["Cadastrar um projeto novo"] : [])].map((t, i) => `${i + 1}. ${t}`).join("\n"),
     "",
     "Responda só com o número. Sem resposta, ficam no Depósito.",
   ].join("\n");

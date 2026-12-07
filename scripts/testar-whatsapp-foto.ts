@@ -427,6 +427,30 @@ async function main(): Promise<void> {
     assert.match(f2.enviadas.at(-1)!, /Destino: Depósito/);
   });
 
+  await teste("21. cadastrar projeto novo na pergunta: no Pix lança nele; na nota move a compra; nome repetido reaproveita", async () => {
+    const c = await criarConta();
+    await criarProjeto(c.empresaId, "Casa Barra");
+    const f = falsos(PIX);
+    await processarFotoRecebida(foto(c.chatId), f.deps);
+    await responderPendencia(texto(c.chatId, "5"), f.responder);
+    assert.match(f.enviadas.at(-1)!, /3\. Cadastrar um projeto novo/);
+    assert.equal(await responderPendencia(texto(c.chatId, "3"), f.responder), "pergunta");
+    assert.match(f.enviadas.at(-1)!, /Qual o nome do projeto/);
+    assert.equal(await responderPendencia(texto(c.chatId, "Galpão Novo"), f.responder), "lancado");
+    const novo = await prisma.obra.findFirstOrThrow({ where: { empresaId: c.empresaId, nome: "Galpão Novo" } });
+    assert.equal((await prisma.contaFinanceira.findFirstOrThrow({ where: { empresaId: c.empresaId } })).obraId, novo.id);
+
+    const n = await criarConta();
+    const barra = await criarProjeto(n.empresaId, "Casa Barra");
+    const f2 = falsos();
+    await processarFotoRecebida(foto(n.chatId), f2.deps);
+    assert.match(f2.enviadas.at(-1)!, /3\. Cadastrar um projeto novo/);
+    await responderPendencia(texto(n.chatId, "3"), f2.responder);
+    assert.equal(await responderPendencia(texto(n.chatId, "casa barra"), f2.responder), "destino");
+    assert.equal(await prisma.obra.count({ where: { empresaId: n.empresaId, ehDeposito: false } }), 1, "não cria projeto repetido");
+    assert.equal((await prisma.compra.findFirstOrThrow({ where: { empresaId: n.empresaId } })).obraId, barra);
+  });
+
   await teste("10. limite de leituras por hora vale também pelo WhatsApp", async () => {
     const c = await criarConta();
     const chave = createHash("sha256").update(`ia-extract:${c.empresaId}`).digest("hex");

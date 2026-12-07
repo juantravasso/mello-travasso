@@ -43,6 +43,8 @@ export interface DadosComprovante {
   categoria?: string;
   rotuloCategoria?: string;
   projetos?: { id: string; nome: string }[];
+  /** A pessoa pode cadastrar um projeto ali mesmo (tem o módulo Projetos). */
+  podeCriarProjeto?: boolean;
   /** Contas em aberto de mesmo valor, oferecidas para dar baixa antes de lançar uma nova. */
   candidatas?: ContaCandidata[];
 }
@@ -130,8 +132,10 @@ export function textoBaixaFeita(d: DadosComprovante & { conta: ContaCandidata; l
 /** Última opção da lista de projetos: gasto que não é de projeto nenhum (combustível, escritório…). */
 export const ROTULO_SEM_PROJETO = "Nenhum (despesa geral)";
 
-export function textoPerguntaProjeto(projetos: readonly { nome: string }[]): string {
-  return ["Para qual projeto?", "", lista([...projetos.map((p) => p.nome), ROTULO_SEM_PROJETO]), "","Responda só com o número, ou CANCELAR."].join("\n");
+export const ROTULO_NOVO_PROJETO = "Cadastrar um projeto novo";
+
+export function textoPerguntaProjeto(projetos: readonly { nome: string }[], podeCriar = false): string {
+  return ["Para qual projeto?", "", lista([...projetos.map((p) => p.nome), ROTULO_SEM_PROJETO, ...(podeCriar ? [ROTULO_NOVO_PROJETO] : [])]), "","Responda só com o número, ou CANCELAR."].join("\n");
 }
 
 export function textoEscolhaInvalida(max: number): string {

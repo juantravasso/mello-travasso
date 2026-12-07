@@ -233,7 +233,7 @@ async function main(): Promise<void> {
     assert.equal(r2.is_error, true);
     const a = await acoes(c.usuarioId);
     assert.deepEqual(a.map((x) => [x.ferramenta, x.status]).sort(), [["apagar_tudo", "negada"], ["listar_contas", "invalida"]]);
-    assert.deepEqual(f.pedidos[0].tools.map((t) => t.name), ["listar_contas", "resumo_financeiro", "detalhar_conta", "quem_me_deve", "margem_projeto", "consultar_estoque", "resumo_diario", "lancar_conta", "dar_baixa", "alterar_conta", "cancelar_conta", "listar_compromissos", "criar_lembrete", "avisar_antes", "cancelar_compromisso"]);
+    assert.deepEqual(f.pedidos[0].tools.map((t) => t.name), ["listar_contas", "resumo_financeiro", "detalhar_conta", "quem_me_deve", "margem_projeto", "consultar_estoque", "resumo_diario", "lancar_conta", "dar_baixa", "alterar_conta", "cancelar_conta", "criar_projeto", "encerrar_projeto", "listar_compromissos", "criar_lembrete", "avisar_antes", "cancelar_compromisso"]);
   });
 
   await teste("7. falar com atendente: robô fica quieto; ASSISTENTE devolve; resposta do atendente no aparelho renova", async () => {
@@ -485,6 +485,34 @@ async function main(): Promise<void> {
     const f4 = falsos([{ ferramentas: [LANCAR({ vencimento: "2026-02-31" })] }, { texto: "data?" }]);
     await conversarComAssistente(msg(c.chatId, "dia 31/02"), f4);
     assert.equal(f4.resultados()[0].is_error, true, "data que não existe é recusada");
+  });
+
+  await teste("19b. criar e encerrar projeto pelo assistente, com SIM; o encerramento devolve o resumo com gastos e lucro", async () => {
+    const c = await criarConta();
+    const f = falsos([{ ferramentas: [{ nome: "criar_projeto", args: { nome: "Galpão", orcamento: 5000 } }] }]);
+    await conversarComAssistente(msg(c.chatId, "cria o projeto galpão"), f);
+    assert.match(f.enviadas[0], /Vou cadastrar o projeto/);
+    assert.equal(await prisma.obra.count({ where: { empresaId: c.empresaId, nome: "Galpão" } }), 0, "nada antes do SIM");
+    await conversarComAssistente(msg(c.chatId, "sim"), f);
+    const galpao = await prisma.obra.findFirstOrThrow({ where: { empresaId: c.empresaId, nome: "Galpão" } });
+    assert.equal(galpao.status, "em_andamento");
+
+    const f2 = falsos([{ ferramentas: [LANCAR({ projeto: "galpão" })] }]);
+    await conversarComAssistente(msg(c.chatId, "lança a internet no galpão"), f2);
+    await conversarComAssistente(msg(c.chatId, "sim"), f2);
+
+    const f3 = falsos([{ ferramentas: [{ nome: "encerrar_projeto", args: { projeto: "galpão" } }] }]);
+    await conversarComAssistente(msg(c.chatId, "finalizei o galpão"), f3);
+    assert.match(f3.enviadas[0], /Vou encerrar o projeto/);
+    assert.match(f3.enviadas[0], /1 conta\(s\) a pagar em aberto/);
+    await conversarComAssistente(msg(c.chatId, "sim"), f3);
+    const resumo = f3.enviadas.at(-1)!;
+    assert.match(resumo, /Projeto Galpão encerrado/);
+    assert.match(resumo, /Ainda a pagar: R\$\s150,00/);
+    assert.match(resumo, /Lucro até agora|Prejuízo até agora/);
+    const fim = await prisma.obra.findUniqueOrThrow({ where: { id: galpao.id } });
+    assert.equal(fim.status, "concluida");
+    assert.ok(fim.dataFim);
   });
 
   await teste("20. alterar vencimento e cancelar, sempre com SIM; duas operações na mesma mensagem: só a primeira", async () => {

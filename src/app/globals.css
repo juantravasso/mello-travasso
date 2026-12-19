@@ -183,3 +183,19 @@ body {
 .animar-modal-painel-saida {
   animation: modal-painel-saida 140ms ease-in both;
 }
+
+/* Impressão de relatório: só a folha do relatório sai no papel. */
+@media print {
+  body:has(> .folha-relatorio) > :not(.folha-relatorio) {
+    display: none !important;
+  }
+  .folha-relatorio {
+    position: static !important;
+    overflow: visible !important;
+    background: #fff !important;
+    color: #000 !important;
+  }
+  .folha-relatorio * {
+    color: #000 !important;
+  }
+}

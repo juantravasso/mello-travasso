@@ -15,6 +15,7 @@ import { StatusContaBadge } from "@/components/ui/StatusContaBadge";
 import { HistoricoConta } from "./HistoricoConta";
 import { ModalCancelarConta } from "./ModalCancelarConta";
 import { ModalConfirmarBaixa } from "./ModalConfirmarBaixa";
+import { SelecionarContaBancaria, useContasParaBaixa } from "@/components/financeiro/SelecionarContaBancaria";
 import { SelectComCriacao } from "./SelectComCriacao";
 import { SelectFornecedor } from "./SelectFornecedor";
 import { SelectProjeto } from "./SelectProjeto";
@@ -30,6 +31,8 @@ export function ContaDetalhe({ contaId }: { contaId: string }) {
   const formasCatalogo = useCatalogoFormasPagamento();
 
   const [dataBaixa, setDataBaixa] = useState(hojeISO());
+  const bancos = useContasParaBaixa();
+  const [bancoEscolhido, setBancoEscolhido] = useState<string | null>(null);
   const [baixando, setBaixando] = useState(false);
   const [modalCancelarAberto, setModalCancelarAberto] = useState(false);
   const [modalConfirmarBaixaAberto, setModalConfirmarBaixaAberto] = useState(false);
@@ -76,10 +79,12 @@ export function ContaDetalhe({ contaId }: { contaId: string }) {
   const rotuloAcao = conta.tipo === "pagar" ? "Dar baixa (marcar como paga)" : "Marcar como recebida";
   const podeEditar = conta.status === "em_aberto";
 
+  const contaBancariaId = bancoEscolhido ?? bancos.padraoPorForma[conta.formaPagamento ?? ""] ?? "";
+
   async function confirmarBaixa() {
     setBaixando(true);
     try {
-      await darBaixa({ contaId, dataBaixa });
+      await darBaixa({ contaId, dataBaixa, contaBancariaId: contaBancariaId || undefined });
     } finally {
       setBaixando(false);
     }
@@ -120,8 +125,8 @@ export function ContaDetalhe({ contaId }: { contaId: string }) {
     }
   }
 
-  async function confirmarBaixaAoCompletar(data: string) {
-    await darBaixa({ contaId, dataBaixa: data });
+  async function confirmarBaixaAoCompletar(data: string, banco?: string) {
+    await darBaixa({ contaId, dataBaixa: data, contaBancariaId: banco });
     setModalConfirmarBaixaAberto(false);
   }
 
@@ -178,6 +183,7 @@ export function ContaDetalhe({ contaId }: { contaId: string }) {
         {lancadoPor(conta) && <DetalheLinha rotulo="Lançado por" valor={lancadoPor(conta) as string} />}
         <DetalheLinha rotulo="Data de vencimento" valor={formatarData(conta.dataVencimento)} />
         {conta.dataBaixa && <DetalheLinha rotulo="Data de baixa" valor={formatarData(conta.dataBaixa)} />}
+        {conta.status === "baixada" && conta.contaBancariaNome && <DetalheLinha rotulo="Conta bancária" valor={conta.contaBancariaNome} />}
         {conta.motivoCancelamento && <DetalheLinha rotulo="Motivo do cancelamento" valor={conta.motivoCancelamento} />}
         {conta.origemNotaFiscal && <DetalheLinha rotulo="Origem" valor="Nota fiscal" />}
       </Card>
@@ -276,7 +282,8 @@ export function ContaDetalhe({ contaId }: { contaId: string }) {
             <p className="text-sm text-muted">Somente leitura: seu teste ou assinatura não está ativo. Os dados continuam disponíveis para consulta.</p>
           )}
           <Input label="Data" type="date" value={dataBaixa} onChange={(e) => setDataBaixa(e.target.value)} />
-          <Button onClick={confirmarBaixa} disabled={baixando || somenteLeitura}>
+          <SelecionarContaBancaria rotulo={conta.tipo === "pagar" ? "Saiu de qual conta" : "Entrou em qual conta"} opcoes={bancos} value={contaBancariaId} onChange={setBancoEscolhido} />
+          <Button onClick={confirmarBaixa} disabled={baixando || somenteLeitura || (bancos.contas.length > 0 && !contaBancariaId)}>
             {baixando ? "Salvando…" : rotuloAcao}
           </Button>
           <Button variante="outline" onClick={() => setModalCancelarAberto(true)} disabled={baixando || somenteLeitura}>
@@ -293,6 +300,7 @@ export function ContaDetalhe({ contaId }: { contaId: string }) {
 
       {modalConfirmarBaixaAberto && (
         <ModalConfirmarBaixa
+          forma={conta.formaPagamento}
           tipo={conta.tipo}
           onFechar={() => setModalConfirmarBaixaAberto(false)}
           onConfirmar={confirmarBaixaAoCompletar}

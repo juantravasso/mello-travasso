@@ -52,6 +52,11 @@ export interface ContaFinanceira {
   categoria?: CategoriaConta;
   formaPagamento?: FormaPagamento;
   observacao?: string;
+  /** Conta bancária por onde o dinheiro passou na baixa. */
+  contaBancariaId?: string;
+  contaBancariaNome?: string;
+  /** Entrada ou saída lançada direto no banco. */
+  movimentoAvulso?: boolean;
   comprovanteUrl: string;
   origemNotaFiscal: boolean;
   notaFiscalId?: string; // referencia ao registro de NF quando origemNotaFiscal = true
@@ -73,7 +78,7 @@ export interface ContaFinanceira {
 
 export type NovaContaFinanceiraInput = Omit<
   ContaFinanceira,
-  "id" | "status" | "dataBaixa" | "historico" | "motivoCancelamento" | "criadoEm" | "atualizadoEm"
+  "id" | "status" | "dataBaixa" | "historico" | "motivoCancelamento" | "criadoEm" | "atualizadoEm" | "contaBancariaId" | "contaBancariaNome" | "movimentoAvulso"
 >;
 
 export interface FiltrosContaFinanceira {
@@ -90,11 +95,15 @@ export interface FiltrosContaFinanceira {
 export interface BaixarContaInput {
   contaId: string;
   dataBaixa: string; // ISO date
+  /** Sem ela, vale a conta padrão da forma de pagamento. */
+  contaBancariaId?: string;
 }
 
 export interface BaixarContasEmLoteInput {
   contaIds: string[];
   dataBaixa: string; // ISO date
+  /** Sem ela, vale a conta padrão da forma de pagamento. */
+  contaBancariaId?: string;
 }
 
 export interface ResultadoBaixaEmLote {

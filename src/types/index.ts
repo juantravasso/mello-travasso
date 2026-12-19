@@ -1,5 +1,6 @@
 export * from "./obra";
 export * from "./contaFinanceira";
+export * from "./banco";
 export * from "./itemProduto";
 export * from "./planoDeContas";
 export * from "./comprovante";

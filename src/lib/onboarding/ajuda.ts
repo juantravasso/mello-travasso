@@ -67,6 +67,16 @@ export const AJUDAS: Record<ModuloChave, ConteudoAjuda> = {
     exemplo: "Medição de R$ 8.000 vence dia 30. Você lança a receita no projeto e, quando o dinheiro cai, dá baixa.",
     acao: { rotulo: "Lançar uma conta a receber", href: "/contas-a-receber" },
   },
+  bancos: {
+    chave: "bancos",
+    titulo: "Bancos",
+    oQueE: "Suas contas de dinheiro e banco, com o saldo de cada uma, o extrato, as entradas, as saídas e as transferências.",
+    problema: "Sem separar por conta, não dá para saber quanto há em cada lugar nem conferir com o extrato do banco.",
+    beneficios: ["Mostra o saldo de cada conta, atualizado a cada baixa.", "O extrato pode ser impresso, só com as colunas que você quiser."],
+    passos: ["Crie cada conta com o saldo que ela tinha numa data.", "Marque quais formas de pagamento caem nela.", "Dê baixa nas contas a pagar e a receber: elas entram no extrato.", "Use Entrada, Saída e Transferir para o que não passa pelas contas."],
+    exemplo: "A conta Dinheiro começa com R$ 500,00. Um saque do banco é uma transferência; o combustível pago na hora é uma saída ligada ao projeto.",
+    acao: { rotulo: "Abrir os bancos", href: "/bancos" },
+  },
   projetos: {
     chave: "projetos",
     titulo: "Projetos",

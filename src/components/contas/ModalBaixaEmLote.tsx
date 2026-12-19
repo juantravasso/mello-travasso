@@ -8,6 +8,7 @@ import { Modal } from "@/components/ui/Modal";
 import { formatarMoeda, hojeISO } from "@/lib/formatadores";
 import { mensagemDeErro } from "@/lib/mensagemErroAcao";
 import { contasRepositorio } from "@/services/data";
+import { SelecionarContaBancaria, useContasParaBaixa } from "@/components/financeiro/SelecionarContaBancaria";
 
 interface ModalBaixaEmLoteProps {
   tipo: TipoConta;
@@ -22,6 +23,8 @@ interface ModalBaixaEmLoteProps {
 export function ModalBaixaEmLote({ tipo, ids, total, onFechar, onConcluir }: ModalBaixaEmLoteProps) {
   const [dataBaixa, setDataBaixa] = useState(hojeISO());
   const [enviando, setEnviando] = useState(false);
+  const bancos = useContasParaBaixa();
+  const [contaBancariaId, setContaBancariaId] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const pagar = tipo === "pagar";
   const verbo = pagar ? "paga" : "recebida";
@@ -31,7 +34,7 @@ export function ModalBaixaEmLote({ tipo, ids, total, onFechar, onConcluir }: Mod
     setEnviando(true);
     setErro(null);
     try {
-      const r = await contasRepositorio.baixarEmLote({ contaIds: ids, dataBaixa });
+      const r = await contasRepositorio.baixarEmLote({ contaIds: ids, dataBaixa, contaBancariaId: contaBancariaId || undefined });
       if (!r.ok) {
         setErro(r.mensagem);
         return;
@@ -56,6 +59,7 @@ export function ModalBaixaEmLote({ tipo, ids, total, onFechar, onConcluir }: Mod
           {quantidade === 1 ? "" : "s"} na data abaixo.
         </p>
         <Input label={pagar ? "Data do pagamento" : "Data do recebimento"} type="date" value={dataBaixa} onChange={(e) => setDataBaixa(e.target.value)} />
+        <SelecionarContaBancaria rotulo={pagar ? "Saiu de qual conta" : "Entrou em qual conta"} opcoes={bancos} value={contaBancariaId} onChange={setContaBancariaId} vazio="A conta de cada forma de pagamento" />
         {erro && (
           <p role="alert" className="text-sm text-danger">
             {erro}

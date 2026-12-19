@@ -109,6 +109,11 @@ model ContaFinanceira {
   parcelaNumero            Int?
   parcelaTotal             Int?
   motivoCancelamento       String?
+  /// Conta bancária por onde o dinheiro saiu ou entrou na baixa. Nulo = baixada antes das contas, ou sem conta definida.
+  contaBancariaId          String?
+  contaBancaria            ContaBancaria? @relation(fields: [contaBancariaId], references: [id], onDelete: Restrict)
+  /// Entrada ou saída lançada direto no banco (já nasce baixada; estornar cancela em vez de reabrir).
+  movimentoAvulso          Boolean       @default(false)
   /// Array de EventoHistorico ({ id, tipo, usuario, data, detalhes? }) — ver src/types/contaFinanceira.ts
   historico                Json          @default("[]")
   criadoEm                 String
@@ -122,6 +127,7 @@ model ContaFinanceira {
   @@index([obraId])
   @@index([tipo, status])
   @@index([fornecedorId])
+  @@index([contaBancariaId])
 }
 
 // Cadastro de fornecedores, usado para preencher/filtrar o favorecido das
@@ -433,6 +439,8 @@ model Empresa {
   indicadaPorConvite            Boolean                       @default(false)
 
   contasDoPlano ContaDoPlano[]
+  contasBancarias ContaBancaria[]
+  transferencias  TransferenciaBancaria[]
 
   @@index([convidadaPorId])
 }
@@ -1630,6 +1638,9 @@ model ConfiguracaoFormaPagamento {
   ativo           Boolean  @default(true)
   /// Dia do mês (1 a 31) em que a conta vence, ex.: o vencimento da fatura do cartão. Nulo = vence na data do lançamento.
   diaVencimento   Int?
+  /// Conta bancária que já vem escolhida na baixa desta forma.
+  contaBancariaId String?
+  contaBancaria   ContaBancaria? @relation(fields: [contaBancariaId], references: [id], onDelete: SetNull)
   atualizadoEm    String
 
   @@unique([empresaId, chave])
@@ -1890,4 +1901,49 @@ model ConviteFuncionario {
   criadoEm      String
 
   @@index([empresaId, decisao])
+}
+
+/// Onde o dinheiro da empresa está: caixa em dinheiro, banco, cofre ou aplicação.
+model ContaBancaria {
+  id                   String  @id @default(uuid())
+  empresaId            String
+  empresa              Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  nome                 String
+  /// dinheiro | banco | cofre | aplicacao
+  tipo                 String
+  banco                String  @default("")
+  agencia              String  @default("")
+  numero               String  @default("")
+  /// Saldo no começo do dia `dataSaldoInicial`; o que foi baixado antes já está dentro dele.
+  saldoInicialCentavos BigInt
+  dataSaldoInicial     String
+  ativa                Boolean @default(true)
+  criadoEm             String
+
+  contas        ContaFinanceira[]
+  formas        ConfiguracaoFormaPagamento[]
+  saidasPara    TransferenciaBancaria[]      @relation("origem")
+  entradasVindo TransferenciaBancaria[]      @relation("destino")
+
+  @@unique([empresaId, nome])
+}
+
+/// Dinheiro que muda de conta: não é receita nem despesa, por isso fica fora de ContaFinanceira.
+model TransferenciaBancaria {
+  id            String        @id @default(uuid())
+  empresaId     String
+  empresa       Empresa       @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  origemId      String
+  origem        ContaBancaria @relation("origem", fields: [origemId], references: [id], onDelete: Cascade)
+  destinoId     String
+  destino       ContaBancaria @relation("destino", fields: [destinoId], references: [id], onDelete: Cascade)
+  valorCentavos BigInt
+  data          String
+  descricao     String        @default("")
+  criadoPorNome String
+  criadoEm      String
+  canceladaEm   String?
+  canceladaPor  String?
+
+  @@index([empresaId, data])
 }

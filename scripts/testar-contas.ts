@@ -142,6 +142,20 @@ async function main(): Promise<void> {
     await rejeita(contas.criarConta(donoA, nova(A.obraId, { valor: -5 })), /inválidos/);
     await rejeita(contas.criarConta(donoA, { ...nova(A.obraId), empresaId: B.empresaId } as unknown as NovaContaFinanceiraInput), /inválidos/);
   });
+
+  await teste("9. a baixa vai para a conta da forma de pagamento e nunca aceita conta de outra empresa", async () => {
+    const banco = (empresaId: string, nome: string) => prisma.contaBancaria.create({ data: { empresaId, nome, tipo: "banco", saldoInicialCentavos: 0, dataSaldoInicial: "2026-01-01", criadoEm: iso() } });
+    const deA = await banco(A.empresaId, "Banco A");
+    const deB = await banco(B.empresaId, "Banco B");
+    await prisma.configuracaoFormaPagamento.create({ data: { empresaId: A.empresaId, chave: "boleto", baixaAutomatica: false, contaBancariaId: deA.id, atualizadoEm: iso() } });
+    const c = await contas.criarConta(donoA, nova(A.obraId, { formaPagamento: "boleto" }));
+    await rejeita(contas.baixarConta(donoA, { contaId: c.id, dataBaixa: hoje(), contaBancariaId: deB.id }), /não encontrada/);
+    assert.equal((await contas.obterContaPorId(donoA, c.id))?.status, "em_aberto");
+    const baixada = await contas.baixarConta(donoA, { contaId: c.id, dataBaixa: hoje() });
+    assert.equal(baixada.contaBancariaId, deA.id);
+    assert.equal(baixada.contaBancariaNome, "Banco A");
+    await rejeita(contas.baixarConta(donoA, { contaId: c.id, dataBaixa: hoje() }), /em aberto/);
+  });
 }
 
 async function limpar(): Promise<void> {
@@ -152,6 +166,8 @@ async function limpar(): Promise<void> {
   await prisma.$transaction([
     prisma.rateioConta.deleteMany({ where: { contaFinanceira: porEmpresa } }),
     prisma.contaFinanceira.deleteMany({ where: porEmpresa }),
+    prisma.configuracaoFormaPagamento.deleteMany({ where: porEmpresa }),
+    prisma.contaBancaria.deleteMany({ where: porEmpresa }),
     prisma.obra.deleteMany({ where: porEmpresa }),
     prisma.empresa.deleteMany({ where: { id: { in: ids } } }),
   ]);

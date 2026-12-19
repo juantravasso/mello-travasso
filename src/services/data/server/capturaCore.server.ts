@@ -16,6 +16,7 @@ import {
   resolverProdutoComTx,
 } from "./estoqueCore.server";
 import { configuracaoDaForma } from "./formaPagamentoCore.server";
+import { contaPadraoDaForma } from "./contaBancariaCore.server";
 import { ErroDeNegocio } from "./resultado.server";
 import { paraCentavos } from "@/lib/centavos";
 
@@ -114,6 +115,8 @@ export async function registrarCaptura(
     { valor: dados.valor, dataVencimento: vencimentoDaCompra },
   ];
 
+  const banco = baixaSozinha ? await contaPadraoDaForma(prisma, ctx.empresaId, dados.formaPagamento) : null;
+
   return prisma.$transaction(
     async (tx) => {
       let primeiraContaId = "";
@@ -127,6 +130,7 @@ export async function registrarCaptura(
             dataLancamento: hoje,
             dataVencimento: parte.dataVencimento,
             status: baixaSozinha ? "baixada" : "em_aberto",
+            contaBancariaId: banco?.id,
             dataBaixa: baixaSozinha ? dataDaBaixaAutomatica(parte.dataVencimento, hoje) : undefined,
             favorecidoOuCliente: dados.favorecido,
             fornecedorId: dados.fornecedorId,

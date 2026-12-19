@@ -40,6 +40,7 @@ export const baixarContaSchema = z
   .object({
     contaId: z.string().uuid(),
     dataBaixa: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida"),
+    contaBancariaId: z.string().uuid().optional(),
   })
   .strict();
 
@@ -47,6 +48,7 @@ export const baixarEmLoteSchema = z
   .object({
     contaIds: z.array(z.string().uuid()).min(1, "Selecione ao menos uma conta.").max(100, "Selecione no máximo 100 contas por vez."),
     dataBaixa: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida"),
+    contaBancariaId: z.string().uuid().optional(),
   })
   .strict();
 

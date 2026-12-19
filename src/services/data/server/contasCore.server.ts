@@ -26,6 +26,7 @@ import type {
 import { dataDaBaixaAutomatica, deveBaixarSozinha, proximoVencimento } from "@/lib/formaPagamento";
 import { reverterEstoqueDaConta } from "./estoqueCore.server";
 import { configuracaoDaForma } from "./formaPagamentoCore.server";
+import { contaPadraoDaForma } from "./contaBancariaCore.server";
 import { ErroDeNegocio, executar } from "./resultado.server";
 import { deCentavos, paraCentavos } from "@/lib/centavos";
 
@@ -39,7 +40,7 @@ export interface ContextoContas extends AcessoDaPessoa {
 }
 
 // Toda leitura traz o rateio: notas divididas entre projetos e Depósito precisam dele para os custos fecharem.
-const comRateios = { rateios: true } satisfies Prisma.ContaFinanceiraInclude;
+const comRateios = { rateios: true, contaBancaria: { select: { nome: true } } } satisfies Prisma.ContaFinanceiraInclude;
 type ContaRegistro = Prisma.ContaFinanceiraGetPayload<{ include: typeof comRateios }>;
 
 function paraConta(registro: ContaRegistro): ContaFinanceira {
@@ -58,6 +59,9 @@ function paraConta(registro: ContaRegistro): ContaFinanceira {
     descricao: registro.descricao,
     categoria: registro.categoria ?? undefined,
     formaPagamento: registro.formaPagamento ?? undefined,
+    contaBancariaId: registro.contaBancariaId ?? undefined,
+    contaBancariaNome: registro.contaBancaria?.nome,
+    movimentoAvulso: registro.movimentoAvulso || undefined,
     observacao: registro.observacao ?? undefined,
     comprovanteUrl: registro.comprovanteUrl,
     origemNotaFiscal: registro.origemNotaFiscal,
@@ -282,9 +286,11 @@ export async function criarConta(ctx: ContextoContas, input: NovaContaFinanceira
     !baixaSozinha && !parcela && configuracao.diaVencimento && resto.dataVencimento === resto.dataLancamento
       ? proximoVencimento(resto.dataLancamento, configuracao.diaVencimento)
       : resto.dataVencimento;
+  const banco = baixaSozinha ? await contaPadraoDaForma(prisma, ctx.empresaId, resto.formaPagamento) : null;
   const registro = await prisma.contaFinanceira.create({
     data: {
       ...resto,
+      contaBancariaId: banco?.id,
       valorCentavos: paraCentavos(valor),
       dataVencimento,
       empresaId: ctx.empresaId,
@@ -338,13 +344,14 @@ export async function atualizarConta(ctx: ContextoContas, id: string,
   const configuracao = await configuracaoDaForma(prisma, ctx.empresaId, formaFinal);
   const baixaSozinha = deveBaixarSozinha({ categoria: categoriaFinal, formaPagamento: formaFinal, parcelada: existente.parcelaNumero !== null || Boolean(parcela) }, configuracao);
   const agoraIso = new Date().toISOString();
+  const banco = baixaSozinha ? await contaPadraoDaForma(prisma, ctx.empresaId, formaFinal) : null;
   const resultado = await prisma.contaFinanceira.updateMany({
     where: { id, empresaId: ctx.empresaId },
     data: {
       ...resto,
       ...(valor !== undefined ? { valorCentavos: paraCentavos(valor) } : {}),
       ...(parcela ? { parcelaNumero: parcela.numero, parcelaTotal: parcela.totalParcelas } : {}),
-      ...(baixaSozinha ? { status: "baixada", dataBaixa: dataDaBaixaAutomatica(resto.dataVencimento ?? existente.dataVencimento, agoraIso.slice(0, 10)) } : {}),
+      ...(baixaSozinha ? { status: "baixada", contaBancariaId: banco?.id, dataBaixa: dataDaBaixaAutomatica(resto.dataVencimento ?? existente.dataVencimento, agoraIso.slice(0, 10)) } : {}),
       historico: [...historicoAtual, evento("edicao", ctx.nome), ...(baixaSozinha ? [evento("baixa", ctx.nome, "Baixa automática pela forma de pagamento")] : [])] as unknown as Prisma.InputJsonValue,
       atualizadoEm: agoraIso,
     },
@@ -353,6 +360,12 @@ export async function atualizarConta(ctx: ContextoContas, id: string,
 
   const registro = await prisma.contaFinanceira.findFirstOrThrow({ where: { id, empresaId: ctx.empresaId }, include: comRateios });
   return paraConta(registro);
+}
+
+async function contaBancariaDaEmpresa(empresaId: string, id: string): Promise<{ id: string; nome: string }> {
+  const conta = await prisma.contaBancaria.findFirst({ where: { id, empresaId, ativa: true }, select: { id: true, nome: true } });
+  if (!conta) throw new ErroDeNegocio("Conta bancária não encontrada ou desativada.");
+  return conta;
 }
 
 export async function baixarConta(ctx: ContextoContas, input: BaixarContaInput): Promise<ContaFinanceira> {
@@ -365,13 +378,19 @@ export async function baixarConta(ctx: ContextoContas, input: BaixarContaInput):
   if (!existente) throw new Error("Conta não encontrada.");
   exigirTipo(ctx, existente.tipo, ESCRITA);
 
+  if (existente.status !== "em_aberto") throw new Error("Só é possível dar baixa em lançamentos em aberto.");
+  const banco = parsed.data.contaBancariaId
+    ? await contaBancariaDaEmpresa(ctx.empresaId, parsed.data.contaBancariaId)
+    : await contaPadraoDaForma(prisma, ctx.empresaId, existente.formaPagamento);
+
   const historicoAtual = (existente.historico as unknown as EventoHistorico[]) ?? [];
   const resultado = await prisma.contaFinanceira.updateMany({
-    where: { id: parsed.data.contaId, empresaId: ctx.empresaId },
+    where: { id: parsed.data.contaId, empresaId: ctx.empresaId, status: "em_aberto" },
     data: {
       status: "baixada",
       dataBaixa: parsed.data.dataBaixa,
-      historico: [...historicoAtual, evento("baixa", ctx.nome)] as unknown as Prisma.InputJsonValue,
+      contaBancariaId: banco?.id ?? null,
+      historico: [...historicoAtual, evento("baixa", ctx.nome, banco ? `Conta: ${banco.nome}` : undefined)] as unknown as Prisma.InputJsonValue,
       atualizadoEm: new Date().toISOString(),
     },
   });
@@ -397,7 +416,7 @@ export async function baixarContasEmLote(ctx: ContextoContas, input: BaixarConta
 
     const contas = await prisma.contaFinanceira.findMany({
       where: { id: { in: ids }, empresaId: ctx.empresaId },
-      select: { id: true, tipo: true, status: true, historico: true },
+      select: { id: true, tipo: true, status: true, historico: true, formaPagamento: true },
     });
     if (contas.length !== ids.length) throw new ErroDeNegocio("Alguma conta não foi encontrada. Recarregue a lista e tente de novo.");
     // Quem não pode escrever num dos tipos não baixa nenhuma: nada de baixa parcial por permissão.
@@ -405,16 +424,24 @@ export async function baixarContasEmLote(ctx: ContextoContas, input: BaixarConta
 
     const abertas = contas.filter((c) => c.status === "em_aberto");
     const agora = new Date().toISOString();
+    // Sem conta escolhida para o lote, cada lançamento vai para a conta da própria forma.
+    const escolhida = parsed.data.contaBancariaId ? await contaBancariaDaEmpresa(ctx.empresaId, parsed.data.contaBancariaId) : null;
+    const porForma = new Map<string | null, { id: string; nome: string } | null>();
+    if (!escolhida) {
+      for (const forma of new Set(abertas.map((c) => c.formaPagamento))) porForma.set(forma, await contaPadraoDaForma(prisma, ctx.empresaId, forma));
+    }
     await prisma.$transaction(
       async (tx) => {
         for (const c of abertas) {
+          const banco = escolhida ?? porForma.get(c.formaPagamento) ?? null;
           // status "em_aberto" no where: se outra pessoa baixou entre a leitura e aqui, esta conta fica de fora.
           await tx.contaFinanceira.updateMany({
             where: { id: c.id, empresaId: ctx.empresaId, status: "em_aberto" },
             data: {
               status: "baixada",
               dataBaixa: parsed.data.dataBaixa,
-              historico: [...((c.historico as unknown as EventoHistorico[]) ?? []), evento("baixa", ctx.nome, "Baixa em lote")] as unknown as Prisma.InputJsonValue,
+              contaBancariaId: banco?.id ?? null,
+              historico: [...((c.historico as unknown as EventoHistorico[]) ?? []), evento("baixa", ctx.nome, banco ? `Baixa em lote · Conta: ${banco.nome}` : "Baixa em lote")] as unknown as Prisma.InputJsonValue,
               atualizadoEm: agora,
             },
           });

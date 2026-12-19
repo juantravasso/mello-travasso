@@ -24,6 +24,7 @@ export const MODULOS = [
   { chave: "captura", rotulo: "Captura de documentos", descricao: "Ler comprovantes e notas por foto.", recurso: "gestao", rota: "/capturar", prefixos: ["/capturar", "/compras"] },
   { chave: "contas_pagar", rotulo: "Contas a pagar", descricao: "Lançar, editar e dar baixa em despesas.", recurso: "gestao", rota: "/contas-a-pagar", prefixos: ["/contas-a-pagar", "/plano-de-contas"] },
   { chave: "contas_receber", rotulo: "Contas a receber", descricao: "Lançar, editar e dar baixa em receitas.", recurso: "gestao", rota: "/contas-a-receber", prefixos: ["/contas-a-receber"] },
+  { chave: "bancos", rotulo: "Bancos", descricao: "Saldos, extrato, entradas, saídas e transferências.", recurso: "gestao", rota: "/bancos", prefixos: ["/bancos"] },
   { chave: "projetos", rotulo: "Projetos", descricao: "Cadastro e acompanhamento dos projetos.", recurso: "gestao", rota: "/obras", prefixos: ["/obras"] },
   { chave: "estoque", rotulo: "Estoque", descricao: "Produtos, saldos e movimentações.", recurso: "gestao", rota: "/estoque", prefixos: ["/estoque", "/produtos", "/custos-produtos"] },
   { chave: "funcionarios", rotulo: "Funcionários", descricao: "Cadastro de funcionários e alocação em projetos.", recurso: "gestao", rota: "/funcionarios", prefixos: ["/funcionarios"] },
@@ -66,7 +67,7 @@ export const MODULOS_DE_GESTAO: readonly ModuloChave[] = MODULOS.filter((m) => m
  * fornecedor…): quem tem o módulo enxerga a lista, mas só altera o cadastro quem tem o módulo dele.
  */
 export const ACESSO = {
-  obrasLer: ["projetos", "contas_pagar", "contas_receber", "captura", "estoque", "funcionarios", "dashboard"],
+  obrasLer: ["projetos", "contas_pagar", "contas_receber", "captura", "estoque", "funcionarios", "dashboard", "bancos"],
   obrasEscrever: ["projetos"],
   fornecedoresLer: ["fornecedores", "contas_pagar", "captura", "estoque"],
   /** Criar um fornecedor na hora de lançar uma conta ou ler um comprovante. */
@@ -77,7 +78,7 @@ export const ACESSO = {
   clientesAlterar: ["clientes"],
   funcionariosLer: ["funcionarios", "projetos"],
   funcionariosEscrever: ["funcionarios"],
-  catalogoLer: ["contas_pagar", "contas_receber", "captura", "dashboard"],
+  catalogoLer: ["contas_pagar", "contas_receber", "captura", "dashboard", "bancos"],
   catalogoEscrever: ["contas_pagar", "contas_receber", "captura"],
   estoque: ["estoque"],
   /** Gravar uma captura (conta, itens e entrada no estoque) de uma vez. */

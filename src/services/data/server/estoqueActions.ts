@@ -153,6 +153,10 @@ export async function registrarMovimento(input: NovoMovimentoInput): Promise<Mov
   const { produtoId, obraId, tipo, quantidade, saldoEsperado, valorUnitario, observacao } = parsed.data;
 
   await validarReferenciasEstoque(sessao.empresaId, produtoId, obraId);
+  // Projeto não guarda saldo: à mão só se lança o que foi consumido; a sobra volta por "Devolver ao estoque".
+  if (tipo !== "entrada" && (await prisma.obra.count({ where: { id: obraId, empresaId: sessao.empresaId, ehDeposito: false } }))) {
+    throw new Error("No projeto só se lança entrada. Para tirar, devolva ao estoque pela tela Estoque.");
+  }
 
   // Entrada e saída valem pelo preço da última compra do produto (o que faz o material entrar como gasto do projeto);
   // o valor que veio da tela só vale quando o produto nunca foi comprado nem tem custo médio.

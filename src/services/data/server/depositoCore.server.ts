@@ -3,8 +3,12 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { custoDaTransferencia } from "@/lib/estoque/rateio";
-import { transferenciaSchema } from "@/lib/validacao/estoque";
+import { depositoSchema, movimentacaoSchema, transferenciaSchema } from "@/lib/validacao/estoque";
 import type {
+  Deposito,
+  DepositoInput,
+  MovimentacaoInput,
+  LancamentoDeEstoque,
   NovaTransferenciaInput,
   ProdutoNoDeposito,
   TransferenciaDeposito,
@@ -25,18 +29,20 @@ export interface ContextoDeposito {
   nome: string;
 }
 
-/** Cria o Depósito da empresa se ainda não existir (empresas novas) e devolve o id. */
+/** O depósito padrão da empresa (criado se ainda não existir). */
 export async function garantirDeposito(
   empresaId: string,
   tx: Prisma.TransactionClient | typeof prisma = prisma,
 ): Promise<string> {
-  const existente = await tx.obra.findFirst({
-    where: { empresaId, ehDeposito: true },
-    select: { id: true },
-  });
-  if (existente) return existente.id;
+  const padrao = await tx.obra.findFirst({ where: { empresaId, depositoPadrao: true }, select: { id: true } });
+  if (padrao) return padrao.id;
+  const algum = await tx.obra.findFirst({ where: { empresaId, ehDeposito: true }, orderBy: { criadoEm: "asc" }, select: { id: true } });
   const agora = new Date().toISOString();
   try {
+    if (algum) {
+      await tx.obra.update({ where: { id: algum.id }, data: { depositoPadrao: true, depositoInativo: false } });
+      return algum.id;
+    }
     const criado = await tx.obra.create({
       data: {
         empresaId,
@@ -45,6 +51,7 @@ export async function garantirDeposito(
         status: "em_andamento",
         dataInicio: agora.slice(0, 10),
         ehDeposito: true,
+        depositoPadrao: true,
         criadoEm: agora,
         atualizadoEm: agora,
       },
@@ -53,18 +60,85 @@ export async function garantirDeposito(
     return criado.id;
   } catch (erro) {
     // Duas requisições criando ao mesmo tempo: o índice único parcial rejeita a segunda — usa a que ganhou.
-    if (
-      erro instanceof Prisma.PrismaClientKnownRequestError &&
-      erro.code === "P2002"
-    ) {
-      const vencedor = await tx.obra.findFirst({
-        where: { empresaId, ehDeposito: true },
-        select: { id: true },
-      });
+    if (erro instanceof Prisma.PrismaClientKnownRequestError && erro.code === "P2002") {
+      const vencedor = await tx.obra.findFirst({ where: { empresaId, depositoPadrao: true }, select: { id: true } });
       if (vencedor) return vencedor.id;
     }
     throw erro;
   }
+}
+
+export async function listarDepositos(empresaId: string): Promise<Deposito[]> {
+  await garantirDeposito(empresaId);
+  const registros = await prisma.obra.findMany({
+    where: { empresaId, ehDeposito: true },
+    orderBy: [{ depositoPadrao: "desc" }, { nome: "asc" }],
+  });
+  return registros.map((r) => ({ id: r.id, nome: r.nome, sigla: r.sigla ?? undefined, padrao: r.depositoPadrao, ativo: !r.depositoInativo }));
+}
+
+export async function salvarDeposito(ctx: ContextoDeposito, entrada: DepositoInput, id?: string): Promise<Deposito> {
+  const parsed = depositoSchema.safeParse(entrada);
+  if (!parsed.success) throw new ErroDeNegocio(parsed.error.issues[0]?.message ?? "Dados inválidos.");
+  const d = parsed.data;
+  const empresaId = ctx.empresaId;
+  const atuais = await listarDepositos(empresaId);
+  const atual = id ? atuais.find((x) => x.id === id) : undefined;
+  if (id && !atual) throw new ErroDeNegocio("Depósito não encontrado.");
+  if (atuais.some((x) => x.id !== id && x.nome.toLocaleLowerCase("pt-BR") === d.nome.toLocaleLowerCase("pt-BR"))) {
+    throw new ErroDeNegocio(`Já existe o depósito ${d.nome}.`);
+  }
+  const padrao = d.padrao || Boolean(atual?.padrao);
+  if (padrao && !d.ativo) throw new ErroDeNegocio("O depósito padrão não pode ser desativado. Escolha outro como padrão antes.");
+  if (atual && atual.ativo && !d.ativo) {
+    const comSaldo = await prisma.saldoEstoque.count({ where: { empresaId, obraId: atual.id, quantidade: { not: 0 } } });
+    if (comSaldo) throw new ErroDeNegocio("Este depósito ainda tem saldo. Transfira os produtos antes de desativar.");
+  }
+  const agora = new Date().toISOString();
+  const dados = { nome: d.nome, sigla: d.sigla || null, depositoPadrao: padrao, depositoInativo: !d.ativo, atualizadoEm: agora };
+  const salvo = await prisma.$transaction(async (tx) => {
+    if (padrao) await tx.obra.updateMany({ where: { empresaId, depositoPadrao: true, ...(id ? { id: { not: id } } : {}) }, data: { depositoPadrao: false } });
+    if (id) return tx.obra.update({ where: { id }, data: dados });
+    return tx.obra.create({
+      data: { ...dados, empresaId, cliente: "Interno", status: "em_andamento", dataInicio: agora.slice(0, 10), ehDeposito: true, criadoEm: agora },
+    });
+  });
+  return { id: salvo.id, nome: salvo.nome, sigla: salvo.sigla ?? undefined, padrao: salvo.depositoPadrao, ativo: !salvo.depositoInativo };
+}
+
+/** Saldo de cada produto em cada depósito: {produtoId: {depositoId: quantidade}}. */
+export async function posicoes(empresaId: string): Promise<Record<string, Record<string, number>>> {
+  const saldos = await prisma.saldoEstoque.findMany({ where: { empresaId, quantidade: { not: 0 }, obra: { ehDeposito: true } } });
+  const mapa: Record<string, Record<string, number>> = {};
+  for (const s of saldos) (mapa[s.produtoId] ??= {})[s.obraId] = s.quantidade;
+  return mapa;
+}
+
+/** O depósito pedido (ativo e da empresa) ou, sem pedido, o padrão. */
+async function depositoDe(tx: Prisma.TransactionClient, empresaId: string, id: string | undefined): Promise<string> {
+  if (!id) return garantirDeposito(empresaId, tx);
+  const d = await tx.obra.findFirst({ where: { id, empresaId, ehDeposito: true, depositoInativo: false }, select: { id: true } });
+  if (!d) throw new ErroDeNegocio("Depósito não encontrado ou desativado.");
+  return d.id;
+}
+
+/** Quanto de um produto está destinado a um projeto (o que foi menos o que voltou) e o valor médio com que foi. */
+async function destinadoAoProjeto(tx: Prisma.TransactionClient, empresaId: string, produtoId: string, obraId: string) {
+  const movimentos = await tx.movimentoEstoque.findMany({
+    where: { empresaId, produtoId, obraId, tipo: { in: ["entrada", "saida"] } },
+    select: { tipo: true, quantidade: true, valorUnitario: true },
+  });
+  let quantidade = 0;
+  let entrou = 0;
+  let valor = 0;
+  for (const m of movimentos) {
+    quantidade += m.tipo === "entrada" ? m.quantidade : -m.quantidade;
+    if (m.tipo === "entrada" && m.valorUnitario != null) {
+      entrou += m.quantidade;
+      valor += m.quantidade * m.valorUnitario;
+    }
+  }
+  return { quantidade: Math.round(quantidade * 1000) / 1000, valorMedio: entrou > 0 ? valor / entrou : null };
 }
 
 interface CompraRegistrada {
@@ -142,6 +216,7 @@ export async function visaoDoDeposito(
     empresaId,
     produtos.map((p) => p.id),
   );
+  const depositos = new Set((await listarDepositos(empresaId)).map((d) => d.id));
 
   const noDeposito = new Map<string, number>();
   const nosProjetos = new Map<
@@ -149,7 +224,7 @@ export async function visaoDoDeposito(
     { obraId: string; quantidade: number }[]
   >();
   for (const s of saldos) {
-    if (s.obraId === depositoId) noDeposito.set(s.produtoId, s.quantidade);
+    if (depositos.has(s.obraId)) noDeposito.set(s.produtoId, (noDeposito.get(s.produtoId) ?? 0) + s.quantidade);
     else
       nosProjetos.set(s.produtoId, [
         ...(nosProjetos.get(s.produtoId) ?? []),
@@ -198,96 +273,151 @@ export async function visaoDoDeposito(
   };
 }
 
+interface Lancamento {
+  produtoId: string;
+  quantidade: number;
+  observacao?: string;
+}
+
 /**
- * Move `quantidade` entre o Depósito e um projeto ao valor da última compra (ou, sem compra, ao custo médio; sem
- * nenhum dos dois, a zero — a UI avisa antes). São dois movimentos ligados pelo mesmo `transferenciaId`, na mesma
- * transação: ou os dois acontecem ou nenhum. Não mexe em conta, caixa nem custo médio.
+ * Destina um produto do depósito a um projeto (baixa no estoque e gasto do projeto) ou devolve a sobra. São dois
+ * registros ligados pelo mesmo `transferenciaId`: o do depósito mexe no saldo, o do projeto é o consumo.
  */
-export async function transferir(
+async function destinarComTx(
+  tx: Prisma.TransactionClient,
   ctx: ContextoDeposito,
-  entrada: NovaTransferenciaInput,
+  p: Lancamento & { obraId: string; depositoId?: string; sentido: "para_projeto" | "devolucao" },
 ): Promise<TransferenciaDeposito> {
-  const parsed = transferenciaSchema.safeParse(entrada);
-  if (!parsed.success)
-    throw new ErroDeNegocio(
-      parsed.error.issues[0]?.message ?? "Dados inválidos.",
-    );
-  const { produtoId, obraId, quantidade, observacao } = parsed.data;
-  const sentido = parsed.data.sentido ?? "para_projeto";
+  const { produtoId, obraId, quantidade, observacao, sentido } = p;
+  const produto = await tx.produto.findFirst({ where: { id: produtoId, empresaId: ctx.empresaId } });
+  const obra = await tx.obra.findFirst({ where: { id: obraId, empresaId: ctx.empresaId } });
+  if (!produto) throw new ErroDeNegocio("Produto não encontrado.");
+  if (!obra) throw new ErroDeNegocio("Projeto não encontrado.");
+  if (obra.ehDeposito) throw new ErroDeNegocio("Escolha um projeto: o Depósito é a origem ou o destino da transferência.");
 
-  try {
-    return await prisma.$transaction(
-      async (tx) => {
-        const produto = await tx.produto.findFirst({
-          where: { id: produtoId, empresaId: ctx.empresaId },
-        });
-        const obra = await tx.obra.findFirst({
-          where: { id: obraId, empresaId: ctx.empresaId },
-        });
-        if (!produto) throw new ErroDeNegocio("Produto não encontrado.");
-        if (!obra) throw new ErroDeNegocio("Projeto não encontrado.");
-        if (obra.ehDeposito)
-          throw new ErroDeNegocio(
-            "Escolha um projeto: o Depósito é a origem ou o destino da transferência.",
-          );
-
-        const depositoId = await garantirDeposito(ctx.empresaId, tx);
-        const compra = (
-          await ultimasCompras(tx, ctx.empresaId, [produtoId])
-        ).get(produtoId);
-        const { valor } = valorUnitarioDe(compra, produto.custoMedio);
-
-        const origemId = sentido === "para_projeto" ? depositoId : obraId;
-        const destinoId = sentido === "para_projeto" ? obraId : depositoId;
-        const transferenciaId = randomUUID();
-        const base = {
-          produtoId,
-          quantidadeInformada: quantidade,
-          valorUnitario: valor,
-          origem: "transferencia" as const,
-          transferenciaId,
-          lancadoPor: ctx.nome,
-          observacao,
-        };
-
-        const saida = await registrarMovimentoComTx(tx, ctx.empresaId, {
-          ...base,
-          obraId: origemId,
-          tipo: "saida",
-        });
-        await registrarMovimentoComTx(tx, ctx.empresaId, {
-          ...base,
-          obraId: destinoId,
-          tipo: "entrada",
-        });
-
-        return {
-          id: transferenciaId,
-          produtoId,
-          produtoNome: produto.nome,
-          unidade: produto.unidade ?? undefined,
-          obraId,
-          sentido,
-          quantidade,
-          valorUnitario: valor,
-          custo: custoDaTransferencia(quantidade, valor),
-          lancadoPor: ctx.nome,
-          observacao,
-          criadoEm: saida.criadoEm,
-        };
-        // Uma transferência faz poucas escritas, mas o banco é remoto: o padrão de 5 s já cortou uma no meio.
-      },
-      { timeout: 30_000, maxWait: 10_000 },
-    );
-  } catch (erro) {
-    if (erro instanceof SaldoInsuficienteError) {
-      const onde = sentido === "para_projeto" ? "no Depósito" : "no projeto";
-      throw new ErroDeNegocio(
-        `Saldo insuficiente ${onde}: há ${erro.saldoAtual} disponível.`,
-      );
+  const depositoId = await depositoDe(tx, ctx.empresaId, p.depositoId);
+  const compra = (await ultimasCompras(tx, ctx.empresaId, [produtoId])).get(produtoId);
+  let { valor } = valorUnitarioDe(compra, produto.custoMedio);
+  if (sentido === "devolucao") {
+    // A sobra volta pelo valor com que saiu, e não pode passar do que está destinado ao projeto.
+    const destinado = await destinadoAoProjeto(tx, ctx.empresaId, produtoId, obraId);
+    if (quantidade > destinado.quantidade) {
+      throw new ErroDeNegocio(`Este projeto tem ${destinado.quantidade} de ${produto.nome} para devolver.`);
     }
+    valor = destinado.valorMedio ?? valor;
+  }
+
+  const transferenciaId = randomUUID();
+  const base = { produtoId, quantidadeInformada: quantidade, valorUnitario: valor, origem: "transferencia" as const, transferenciaId, lancadoPor: ctx.nome, observacao };
+  const ida = sentido === "para_projeto";
+  const saida = await registrarMovimentoComTx(tx, ctx.empresaId, { ...base, obraId: ida ? depositoId : obraId, tipo: "saida" });
+  await registrarMovimentoComTx(tx, ctx.empresaId, { ...base, obraId: ida ? obraId : depositoId, tipo: "entrada" });
+
+  return {
+    id: transferenciaId,
+    produtoId,
+    produtoNome: produto.nome,
+    unidade: produto.unidade ?? undefined,
+    obraId,
+    sentido,
+    quantidade,
+    valorUnitario: valor,
+    custo: custoDaTransferencia(quantidade, valor),
+    lancadoPor: ctx.nome,
+    observacao,
+    criadoEm: saida.criadoEm,
+  };
+}
+
+/** Erros de saldo viram mensagem; o banco é remoto, então a transação tem folga. */
+async function emTransacao<T>(corpo: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  try {
+    return await prisma.$transaction(corpo, { timeout: 60_000, maxWait: 10_000 });
+  } catch (erro) {
+    if (erro instanceof SaldoInsuficienteError) throw new ErroDeNegocio(`Saldo insuficiente no depósito: há ${erro.saldoAtual} disponível.`);
     throw erro;
   }
+}
+
+export async function transferir(ctx: ContextoDeposito, entrada: NovaTransferenciaInput): Promise<TransferenciaDeposito> {
+  const parsed = transferenciaSchema.safeParse(entrada);
+  if (!parsed.success) throw new ErroDeNegocio(parsed.error.issues[0]?.message ?? "Dados inválidos.");
+  return emTransacao((tx) => destinarComTx(tx, ctx, { ...parsed.data, sentido: parsed.data.sentido ?? "para_projeto" }));
+}
+
+/**
+ * Movimenta um ou vários produtos de uma vez: entrada, saída, transferência entre depósitos, destinar a um projeto ou
+ * devolver dele. Ou entram todos, ou nenhum.
+ */
+export async function movimentar(ctx: ContextoDeposito, entrada: MovimentacaoInput): Promise<number> {
+  const parsed = movimentacaoSchema.safeParse(entrada);
+  if (!parsed.success) throw new ErroDeNegocio(parsed.error.issues[0]?.message ?? "Dados inválidos.");
+  const d = parsed.data;
+  if (new Set(d.linhas.map((l) => l.produtoId)).size !== d.linhas.length) throw new ErroDeNegocio("Há produto repetido.");
+
+  await emTransacao(async (tx) => {
+    const ids = d.linhas.map((l) => l.produtoId);
+    const produtos = await tx.produto.findMany({ where: { empresaId: ctx.empresaId, id: { in: ids } }, select: { id: true, nome: true, custoMedio: true } });
+    if (produtos.length !== ids.length) throw new ErroDeNegocio("Produto não encontrado.");
+    const depositoId = await depositoDe(tx, ctx.empresaId, d.depositoId);
+    const destinoId = d.tipo === "transferencia" ? await depositoDe(tx, ctx.empresaId, d.destinoId) : undefined;
+    if (d.tipo === "transferencia" && (!d.destinoId || destinoId === depositoId)) throw new ErroDeNegocio("Escolha um depósito de destino diferente.");
+    if ((d.tipo === "destinar" || d.tipo === "devolver") && !d.obraId) throw new ErroDeNegocio("Escolha o projeto.");
+    const compras = await ultimasCompras(tx, ctx.empresaId, ids);
+
+    for (const linha of d.linhas) {
+      const lancamento = { ...linha, observacao: d.observacao };
+      if (d.tipo === "destinar" || d.tipo === "devolver") {
+        await destinarComTx(tx, ctx, { ...lancamento, obraId: d.obraId!, depositoId, sentido: d.tipo === "destinar" ? "para_projeto" : "devolucao" });
+        continue;
+      }
+      const base = { produtoId: linha.produtoId, quantidadeInformada: linha.quantidade, observacao: d.observacao, lancadoPor: ctx.nome };
+      if (d.tipo === "transferencia") {
+        const par = { ...base, origem: "entre_depositos" as const, transferenciaId: randomUUID() };
+        await registrarMovimentoComTx(tx, ctx.empresaId, { ...par, obraId: depositoId, tipo: "saida" });
+        await registrarMovimentoComTx(tx, ctx.empresaId, { ...par, obraId: destinoId!, tipo: "entrada" });
+        continue;
+      }
+      const { valor, origem } = valorUnitarioDe(compras.get(linha.produtoId), produtos.find((p) => p.id === linha.produtoId)!.custoMedio);
+      await registrarMovimentoComTx(tx, ctx.empresaId, {
+        ...base,
+        obraId: depositoId,
+        tipo: d.tipo,
+        origem: "manual",
+        valorUnitario: origem === "sem_valor" ? undefined : valor,
+      });
+    }
+  });
+  return d.linhas.length;
+}
+
+/** Livro de movimentações (para a tela e o histórico de um produto), do mais novo para o mais antigo. */
+export async function livroDeEstoque(empresaId: string, filtro: { de?: string; ate?: string; produtoId?: string }): Promise<LancamentoDeEstoque[]> {
+  const registros = await prisma.movimentoEstoque.findMany({
+    where: {
+      empresaId,
+      produtoId: filtro.produtoId,
+      criadoEm: { ...(filtro.de ? { gte: filtro.de } : {}), ...(filtro.ate ? { lte: `${filtro.ate}T23:59:59.999Z` } : {}) },
+    },
+    orderBy: { criadoEm: "desc" },
+    take: 500,
+    include: { produto: { select: { nome: true, unidade: true } }, obra: { select: { nome: true, ehDeposito: true } } },
+  });
+  return registros.map((m) => ({
+    id: m.id,
+    produtoId: m.produtoId,
+    produtoNome: m.produto.nome,
+    unidade: m.produto.unidade ?? undefined,
+    local: m.obra.nome,
+    ehDeposito: m.obra.ehDeposito,
+    tipo: m.tipo,
+    origem: m.origem as LancamentoDeEstoque["origem"],
+    quantidade: m.quantidade,
+    valorUnitario: m.valorUnitario ?? undefined,
+    lancadoPor: m.lancadoPor,
+    observacao: m.observacao ?? undefined,
+    criadoEm: m.criadoEm,
+  }));
 }
 
 /** Linhas de transferência que mexem num projeto (a do lado do Depósito é a mesma transferência vista ao contrário). */
@@ -296,13 +426,13 @@ async function movimentosDeTransferencia(
   filtro: { obraId?: string; produtoId?: string },
   limite?: number,
 ) {
-  const depositoId = await garantirDeposito(empresaId);
   const registros = await prisma.movimentoEstoque.findMany({
     where: {
       empresaId,
       origem: "transferencia",
       // Só o lado do projeto: a entrada na ida e a saída na devolução.
-      obraId: filtro.obraId ?? { not: depositoId },
+      obra: { ehDeposito: false },
+      obraId: filtro.obraId,
       produtoId: filtro.produtoId,
     },
     orderBy: { criadoEm: "desc" },

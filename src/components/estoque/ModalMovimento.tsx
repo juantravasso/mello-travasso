@@ -97,7 +97,7 @@ export function ModalMovimento({ produtoId, unidade, obras, saldosPorObra, onFec
           </option>
           {obras.map((o) => (
             <option key={o.id} value={o.id}>
-              {o.ehDeposito ? "Depósito (estoque da empresa)" : o.nome}
+              {o.ehDeposito ? `${o.nome} (estoque da empresa)` : o.nome}
             </option>
           ))}
         </Select>

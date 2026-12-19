@@ -196,7 +196,7 @@ export function ModalMovimento({
           .filter((p) => tipo === "saida" || !p.ehDeposito)
           .map((p) => (
             <option key={p.id} value={p.id}>
-              {p.ehDeposito ? "Depósito (estoque da empresa)" : p.nome}
+              {p.ehDeposito ? `${p.nome} (estoque da empresa)` : p.nome}
             </option>
           ))}
       </Select>

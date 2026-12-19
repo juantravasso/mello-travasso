@@ -19,6 +19,8 @@ function paraObra(registro: {
   orcamentoPrevistoCentavos: bigint | null;
   observacoes: string | null;
   ehDeposito: boolean;
+  depositoPadrao: boolean;
+  depositoInativo: boolean;
   criadoEm: string;
   atualizadoEm: string;
 }): Obra {
@@ -33,6 +35,8 @@ function paraObra(registro: {
     orcamentoPrevisto: deCentavosOpcional(registro.orcamentoPrevistoCentavos),
     observacoes: registro.observacoes ?? undefined,
     ehDeposito: registro.ehDeposito || undefined,
+    depositoPadrao: registro.depositoPadrao || undefined,
+    depositoInativo: registro.depositoInativo || undefined,
     criadoEm: registro.criadoEm,
     atualizadoEm: registro.atualizadoEm,
   };

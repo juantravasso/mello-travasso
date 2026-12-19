@@ -3,6 +3,7 @@ import type { Produto as ProdutoDoBanco } from "@prisma/client";
 import { deCentavosOpcional } from "@/lib/centavos";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { ErroDeNegocio } from "./resultado.server";
 import { normalizarDescricao } from "@/lib/normalizarTexto";
 import type { MovimentoEstoque, Produto, TipoMovimentoEstoque } from "@/types";
 
@@ -208,11 +209,12 @@ async function atualizarCustoMedio(
   produtoId: string,
   valorUnitarioNovo: number,
   quantidadeNova: number,
+  entrouNoSaldo: boolean,
   agora: string,
 ): Promise<void> {
   const agregado = await tx.saldoEstoque.aggregate({ where: { produtoId }, _sum: { quantidade: true } });
-  const saldoTotalDepois = agregado._sum.quantidade ?? quantidadeNova;
-  const saldoTotalAntes = saldoTotalDepois - quantidadeNova;
+  // Compra destinada direto a um projeto não entra no saldo, mas o preço dela conta no custo médio.
+  const saldoTotalAntes = (agregado._sum.quantidade ?? (entrouNoSaldo ? quantidadeNova : 0)) - (entrouNoSaldo ? quantidadeNova : 0);
 
   const produto = await tx.produto.findUniqueOrThrow({ where: { id: produtoId } });
   const custoAtual = produto.custoMedio ?? valorUnitarioNovo;
@@ -233,7 +235,7 @@ export interface ParametrosMovimento {
   /** Só para "ajuste" — saldo que a UI mostrou, ver definirSaldo(). */
   saldoEsperado?: number;
   valorUnitario?: number;
-  origem: "manual" | "item_produto" | "estorno" | "transferencia";
+  origem: "manual" | "item_produto" | "estorno" | "transferencia" | "entre_depositos" | "balanco";
   itemProdutoId?: string;
   /** Só em transferência: liga a saída de um local e a entrada em outro. */
   transferenciaId?: string;
@@ -259,7 +261,13 @@ export async function registrarMovimentoComTx(
   // mesmo número informado (ver HistoricoMovimentos).
   const quantidadeRegistrada = p.quantidadeInformada;
 
+  // Só depósito guarda saldo. No projeto o lançamento é o registro do consumo (entrada) ou da sobra devolvida (saída).
+  const local = await tx.obra.findFirst({ where: { id: p.obraId, empresaId }, select: { ehDeposito: true } });
+  if (!local) throw new ErroDeNegocio("Local de estoque não encontrado.");
+  const guardaSaldo = local.ehDeposito;
+
   if (p.tipo === "ajuste") {
+    if (!guardaSaldo) throw new ErroDeNegocio("Projeto não guarda saldo: o ajuste é feito num depósito.");
     await definirSaldo(tx, {
       empresaId,
       produtoId: p.produtoId,
@@ -268,14 +276,14 @@ export async function registrarMovimentoComTx(
       saldoEsperado: p.saldoEsperado ?? 0,
       agora,
     });
-  } else {
+  } else if (guardaSaldo) {
     const delta = p.tipo === "entrada" ? p.quantidadeInformada : -p.quantidadeInformada;
     await ajustarSaldo(tx, { empresaId, produtoId: p.produtoId, obraId: p.obraId, delta, agora });
   }
 
   // Transferir entre locais não é compra: o material já existia, então o custo médio não muda.
-  if (p.tipo === "entrada" && p.valorUnitario != null && p.origem !== "transferencia") {
-    await atualizarCustoMedio(tx, p.produtoId, p.valorUnitario, p.quantidadeInformada, agora);
+  if (p.tipo === "entrada" && p.valorUnitario != null && p.origem !== "transferencia" && p.origem !== "entre_depositos" && p.origem !== "balanco") {
+    await atualizarCustoMedio(tx, p.produtoId, p.valorUnitario, p.quantidadeInformada, guardaSaldo, agora);
   }
 
   const movimento = await tx.movimentoEstoque.create({

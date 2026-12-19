@@ -18,7 +18,7 @@ export function useObras() {
   }, []);
 
   const obras = useMemo(() => locais.filter((o) => !o.ehDeposito), [locais]);
-  const deposito = useMemo(() => locais.find((o) => o.ehDeposito), [locais]);
+  const deposito = useMemo(() => locais.find((o) => o.depositoPadrao) ?? locais.find((o) => o.ehDeposito), [locais]);
 
   useEffect(() => {
     void recarregar();

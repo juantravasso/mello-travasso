@@ -64,8 +64,12 @@ model Obra {
   observacoes       String?
   criadoEm          String
   atualizadoEm      String
-  /// O Depósito da empresa: um local de estoque (não é projeto). No máximo um por empresa (índice parcial na migração).
+  /// Um depósito: local de estoque (não é projeto). Só depósito guarda saldo; no projeto ficam os registros de consumo.
   ehDeposito        Boolean      @default(false)
+  /// O depósito usado quando ninguém escolhe. Um por empresa (índice parcial na migração).
+  depositoPadrao    Boolean      @default(false)
+  depositoInativo   Boolean      @default(false)
+  sigla             String?
 
   contas            ContaFinanceira[]
   rateios           RateioConta[]
@@ -451,6 +455,7 @@ model Empresa {
   contasBancarias ContaBancaria[]
   transferencias  TransferenciaBancaria[]
   partesBaixa     ParteBaixa[]
+  balancos        Balanco[]
 
   @@index([convidadaPorId])
 }
@@ -1973,4 +1978,25 @@ model ParteBaixa {
 
   @@index([contaId])
   @@index([contaBancariaId])
+}
+
+/// Contagem de um depósito. `itens` é [{produtoId, sistema, contado}]: o saldo do sistema é o do momento em que o item
+/// foi contado, e só a diferença é lançada na efetivação.
+model Balanco {
+  id               String  @id @default(uuid())
+  empresaId        String
+  empresa          Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  numero           Int
+  depositoId       String
+  titulo           String  @default("")
+  status           String  @default("rascunho")
+  itens            Json    @default("[]")
+  criadoPorNome    String
+  criadoEm         String
+  atualizadoPorNome String
+  atualizadoEm     String
+  efetivadoPorNome String?
+  efetivadoEm      String?
+
+  @@unique([empresaId, numero])
 }

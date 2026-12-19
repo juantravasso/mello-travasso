@@ -53,6 +53,8 @@ export interface NovaTransferenciaInput {
   sentido?: SentidoTransferencia;
   quantidade: number;
   observacao?: string;
+  /** Depósito de onde sai (ou para onde volta); sem isto, o padrão. */
+  depositoId?: string;
 }
 
 export interface TransferenciaDeposito {
@@ -68,6 +70,51 @@ export interface TransferenciaDeposito {
   valorUnitario: number;
   /** quantidade × valorUnitario: soma ao gasto do projeto na ida e abate na devolução. */
   custo: number;
+  lancadoPor: string;
+  observacao?: string;
+  criadoEm: string;
+}
+
+export interface Deposito {
+  id: string;
+  nome: string;
+  sigla?: string;
+  padrao: boolean;
+  ativo: boolean;
+}
+
+export interface DepositoInput {
+  nome: string;
+  sigla?: string;
+  padrao: boolean;
+  ativo: boolean;
+}
+
+export type TipoMovimentacao = "entrada" | "saida" | "transferencia" | "destinar" | "devolver";
+
+export interface MovimentacaoInput {
+  tipo: TipoMovimentacao;
+  /** De onde sai ou onde entra; sem isto, o depósito padrão. */
+  depositoId?: string;
+  /** Só na transferência. */
+  destinoId?: string;
+  /** Só ao destinar ou devolver. */
+  obraId?: string;
+  observacao?: string;
+  linhas: { produtoId: string; quantidade: number }[];
+}
+
+export interface LancamentoDeEstoque {
+  id: string;
+  produtoId: string;
+  produtoNome: string;
+  unidade?: string;
+  local: string;
+  ehDeposito: boolean;
+  tipo: "entrada" | "saida" | "ajuste";
+  origem: "manual" | "item_produto" | "estorno" | "transferencia" | "entre_depositos" | "balanco";
+  quantidade: number;
+  valorUnitario?: number;
   lancadoPor: string;
   observacao?: string;
   criadoEm: string;

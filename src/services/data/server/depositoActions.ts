@@ -2,7 +2,7 @@
 
 import { exigirGestaoEscritaAction, exigirGestaoAction } from "@/lib/auth/dal";
 import { ACESSO } from "@/lib/auth/modulos";
-import type { NovaTransferenciaInput, ResultadoAction, TransferenciaDeposito, VisaoDeposito } from "@/types";
+import type { Deposito, DepositoInput, MovimentacaoInput, LancamentoDeEstoque, NovaTransferenciaInput, ResultadoAction, TransferenciaDeposito, VisaoDeposito } from "@/types";
 import * as core from "./depositoCore.server";
 import { executar } from "./resultado.server";
 
@@ -39,4 +39,31 @@ export async function obterValorDeReferencia(produtoId: string): Promise<Resulta
     const sessao = await exigirGestaoAction(...ACESSO.estoque);
     return core.valorDeReferencia(sessao.empresaId, produtoId);
   });
+}
+
+/** Depósitos e saldo de cada produto em cada um (a posição do estoque). */
+export async function obterPosicoes(): Promise<ResultadoAction<{ depositos: Deposito[]; posicoes: Record<string, Record<string, number>> }>> {
+  return executar(async () => {
+    const { empresaId } = await exigirGestaoAction(...ACESSO.estoque);
+    const depositos = await core.listarDepositos(empresaId);
+    return { depositos, posicoes: await core.posicoes(empresaId) };
+  });
+}
+
+export async function salvarDeposito(input: DepositoInput, id?: string): Promise<ResultadoAction<Deposito>> {
+  return executar(async () => {
+    const sessao = await exigirGestaoEscritaAction(...ACESSO.estoque);
+    return core.salvarDeposito({ empresaId: sessao.empresaId, nome: sessao.nome }, input, id);
+  });
+}
+
+export async function movimentarEstoque(input: MovimentacaoInput): Promise<ResultadoAction<number>> {
+  return executar(async () => {
+    const sessao = await exigirGestaoEscritaAction(...ACESSO.estoque);
+    return core.movimentar({ empresaId: sessao.empresaId, nome: sessao.nome }, input);
+  });
+}
+
+export async function listarLancamentos(filtro: { de?: string; ate?: string; produtoId?: string }): Promise<ResultadoAction<LancamentoDeEstoque[]>> {
+  return executar(async () => core.livroDeEstoque((await exigirGestaoAction(...ACESSO.estoque)).empresaId, { de: filtro.de, ate: filtro.ate, produtoId: filtro.produtoId }));
 }

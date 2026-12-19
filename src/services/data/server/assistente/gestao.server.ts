@@ -165,7 +165,7 @@ const consultarEstoque = ferramenta({
           estoqueMinimo: p.estoqueMinimo,
           abaixoDoMinimo: p.estoqueMinimo !== null && total < p.estoqueMinimo,
           custoMedio: p.custoMedio !== null ? arred(p.custoMedio) : null,
-          porLocal: p.saldos.map((s) => ({ local: s.obra.ehDeposito ? "Depósito" : s.obra.nome, quantidade: s.quantidade })),
+          porLocal: p.saldos.map((s) => ({ local: s.obra.nome, quantidade: s.quantidade })),
         };
       })
       .filter((l) => !a.abaixo_do_minimo || l.abaixoDoMinimo);

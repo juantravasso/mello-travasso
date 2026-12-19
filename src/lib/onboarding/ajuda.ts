@@ -93,8 +93,8 @@ export const AJUDAS: Record<ModuloChave, ConteudoAjuda> = {
     oQueE: "Produtos e o saldo de cada um por local (cada projeto e o Depósito), com entradas, saídas e o valor da última compra.",
     problema: "Material comprado e esquecido, ou comprado duas vezes, é custo que passa despercebido.",
     beneficios: ["Você vê quanto há de cada material e onde está.", "O Depósito guarda o que ainda não tem projeto, e transferir dele para um projeto leva o custo junto, ao valor da última compra."],
-    passos: ["Cadastre os produtos (ou deixe a Captura criá-los a partir das notas).", "Registre entradas e saídas de cada local.", "Em Depósito, veja os saldos e use Transferir para mandar material a um projeto.", "Consulte o histórico de movimentos de cada produto."],
-    exemplo: "Você comprou 50 sacos de cimento para o Depósito. Quando 25 vão para a obra da rua A, a transferência passa o custo desses 25 para o projeto, sem gerar uma compra nova.",
+    passos: ["Cadastre os produtos (ou deixe a Captura criá-los a partir das notas).", "Na aba Posição, veja o saldo de cada depósito e use Entrada, Saída ou Transferir.", "Use Destinar a projeto para dar baixa no material e lançar o custo no projeto; a sobra volta por Devolver.", "Faça um Balanço para acertar o estoque com o que está na prateleira."],
+    exemplo: "Você comprou 50 sacos de cimento para o Depósito. Quando 25 vão para a obra da rua A, destinar ao projeto dá baixa nos 25 e passa o custo deles para o projeto, sem gerar uma compra nova.",
     acao: { rotulo: "Abrir o estoque", href: "/estoque" },
   },
   funcionarios: {

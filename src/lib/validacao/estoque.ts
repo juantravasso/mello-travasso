@@ -44,6 +44,39 @@ export const transferenciaSchema = z
     sentido: z.enum(["para_projeto", "devolucao"]).optional(),
     quantidade: z.number().positive("Informe uma quantidade maior que zero.").max(1_000_000_000),
     observacao: z.string().trim().max(500).optional(),
+    depositoId: z.string().uuid().optional(),
+  })
+  .strict();
+
+export const depositoSchema = z
+  .object({
+    nome: z.string().trim().min(2, "Digite o nome do depósito.").max(40, "Nome muito longo (até 40 letras)."),
+    sigla: z.string().trim().max(4, "A sigla tem até 4 letras.").optional(),
+    padrao: z.boolean(),
+    ativo: z.boolean(),
+  })
+  .strict();
+
+export const movimentacaoSchema = z
+  .object({
+    tipo: z.enum(["entrada", "saida", "transferencia", "destinar", "devolver"]),
+    depositoId: z.string().uuid().optional(),
+    destinoId: z.string().uuid().optional(),
+    obraId: z.string().uuid().optional(),
+    observacao: z.string().trim().max(500).optional(),
+    linhas: z
+      .array(z.object({ produtoId: z.string().uuid(), quantidade: z.number().positive("Informe uma quantidade maior que zero.").max(1_000_000_000) }).strict())
+      .min(1, "Preencha a quantidade de pelo menos um produto.")
+      .max(200, "No máximo 200 produtos por vez."),
+  })
+  .strict();
+
+export const balancoSchema = z
+  .object({
+    titulo: z.string().trim().max(80, "Descrição muito longa (até 80 letras)."),
+    itens: z
+      .array(z.object({ produtoId: z.string().uuid(), contado: z.number().min(0, "Quantidade contada é zero ou mais.").max(1_000_000_000).nullable() }).strict())
+      .max(5000, "O balanço pode ter até 5.000 produtos."),
   })
   .strict();
 

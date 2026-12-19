@@ -6,9 +6,12 @@ import {
   custosTransferidosPorProjeto,
   garantirDeposito,
   historicoDeTransferencias,
+  movimentar,
+  salvarDeposito,
   transferir,
   visaoDoDeposito,
 } from "../src/services/data/server/depositoCore.server";
+import { criarBalanco, efetivarBalanco, gravarBalanco, obterBalanco } from "../src/services/data/server/balancoCore.server";
 import type { EntradaCaptura } from "../src/types";
 import { deCentavos, paraCentavos } from "../src/lib/centavos";
 
@@ -106,7 +109,7 @@ async function main() {
     assert.equal(await prisma.obra.count({ where: { empresaId: empB, ehDeposito: true } }), 1);
   });
 
-  await teste("2. nota com todos os itens no mesmo projeto: conta única, sem rateio, estoque no projeto", async () => {
+  await teste("2. nota com todos os itens no mesmo projeto: conta única, sem rateio, projeto não guarda saldo", async () => {
     const r = await registrarCaptura(ctxA, nota(a1, { valor: 100, itens: [item(a1, "Cimento CP2", 10, 6), item(a1, "Areia", 4, 10)] }));
     assert.equal(r.contasCriadas, 1);
     assert.equal(r.itensCriados, 2);
@@ -115,8 +118,9 @@ async function main() {
     assert.equal(conta.obraId, a1);
     assert.equal(conta.rateios.length, 0);
     assert.equal(conta.status, "em_aberto");
-    assert.equal(await saldo("Cimento CP2", a1), 10);
-    assert.equal(await saldo("Areia", a1), 4);
+    assert.equal(await saldo("Cimento CP2", a1), 0);
+    assert.equal(await saldo("Areia", a1), 0);
+    assert.equal(await prisma.movimentoEstoque.count({ where: { empresaId: empA, obraId: a1, tipo: "entrada" } }), 2, "o consumo fica registrado no projeto");
   });
 
   await teste("3. nota dividida entre dois projetos: rateio proporcional (frete incluso) fecha no valor da nota", async () => {
@@ -128,8 +132,8 @@ async function main() {
     const conta = await prisma.contaFinanceira.findUniqueOrThrow({ where: { id: r.contaId }, include: { rateios: true } });
     assert.equal(conta.obraId, a1, "o projeto com a maior parte vira o projeto da conta");
     assert.equal(somaRateios(conta.rateios.map((r) => ({ ...r, valor: deCentavos(r.valorCentavos) }))), 440);
-    assert.equal(await saldo("Tijolo", a1), 300);
-    assert.equal(await saldo("Telha", a2), 100);
+    assert.equal(await saldo("Tijolo", a1), 0);
+    assert.equal(await saldo("Telha", a2), 0);
     assert.equal(await saldo("Telha", a1), 0);
   });
 
@@ -142,7 +146,7 @@ async function main() {
     assert.equal(deCentavos(noDeposito!.valorCentavos), 800);
     assert.equal(deCentavos(noProjeto!.valorCentavos), 200);
     assert.equal(await saldo("Brita", deposito), 40);
-    assert.equal(await saldo("Furadeira", a1), 1);
+    assert.equal(await saldo("Furadeira", a1), 0);
   });
 
   await teste("5. tudo para o Depósito: a conta fica no Depósito, sem rateio", async () => {
@@ -210,7 +214,7 @@ async function main() {
     assert.equal(brita?.valorEmEstoque, 800);
     const areia = v.produtos.find((p) => p.nome === "Areia");
     assert.equal(areia?.quantidade, 6);
-    assert.deepEqual(areia?.nosProjetos, [{ obraId: a1, quantidade: 4 }], "a Areia também está no projeto 1");
+    assert.deepEqual(areia?.nosProjetos, [], "o que foi para projeto já saiu do estoque");
     assert.equal(v.valorTotalEmEstoque, 800 + 90);
     assert.equal(v.depositoId, deposito);
   });
@@ -223,7 +227,7 @@ async function main() {
     assert.equal(t.valorUnitario, 20);
     assert.equal(t.custo, 300);
     assert.equal(await saldo("Brita", deposito), 25);
-    assert.equal(await saldo("Brita", a2), 15);
+    assert.equal(await saldo("Brita", a2), 0);
     assert.equal((await prisma.produto.findUniqueOrThrow({ where: { id: produtoId } })).custoMedio, custoMedioAntes, "transferir não é compra");
     const movs = await prisma.movimentoEstoque.findMany({ where: { transferenciaId: t.id } });
     assert.equal(movs.length, 2);
@@ -235,7 +239,7 @@ async function main() {
   await teste("11. transferência recusada (saldo, destino, produto de outra empresa, quantidade) não muda nada", async () => {
     const produtoId = await idProduto(empA, "Brita");
     const antes = JSON.stringify([await saldo("Brita", deposito), await saldo("Brita", a1), await custosTransferidosPorProjeto(empA)]);
-    await rejeita(transferir(ctxA, { produtoId, obraId: a1, quantidade: 26 }), /Saldo insuficiente no Depósito: há 25/);
+    await rejeita(transferir(ctxA, { produtoId, obraId: a1, quantidade: 26 }), /Saldo insuficiente no depósito: há 25/);
     await rejeita(transferir(ctxA, { produtoId, obraId: deposito, quantidade: 1 }), /Escolha um projeto/);
     await rejeita(transferir(ctxA, { produtoId, obraId: b1, quantidade: 1 }), /Projeto não encontrado/);
     await rejeita(transferir(ctxA, { produtoId, obraId: a1, quantidade: 0 }), /maior que zero/);
@@ -251,9 +255,9 @@ async function main() {
     assert.equal(t.sentido, "devolucao");
     assert.equal(t.custo, 100);
     assert.equal(await saldo("Brita", deposito), 30);
-    assert.equal(await saldo("Brita", a2), 10);
+    assert.equal(await saldo("Brita", a2), 0);
     assert.equal((await custosTransferidosPorProjeto(empA))[a2], 200);
-    await rejeita(transferir(ctxA, { produtoId, obraId: a2, quantidade: 11, sentido: "devolucao" }), /Saldo insuficiente no projeto: há 10/);
+    await rejeita(transferir(ctxA, { produtoId, obraId: a2, quantidade: 11, sentido: "devolucao" }), /tem 10 de Brita para devolver/);
     const historico = await historicoDeTransferencias(empA, { obraId: a2 });
     assert.equal(historico.length, 2);
     assert.deepEqual(historico.map((h) => h.sentido).sort(), ["devolucao", "para_projeto"]);
@@ -297,6 +301,44 @@ async function main() {
     const feitas = resultado.filter((r) => r.status === "fulfilled").length;
     assert.equal(feitas, 2, "só duas metades cabem no saldo");
     assert.ok((await saldo("Brita", deposito)) >= 0);
+  });
+
+  await teste("17. segundo depósito: transferência não é gasto; destinar e devolver em lote são tudo ou nada", async () => {
+    const galpao = await salvarDeposito(ctxA, { nome: "Galpão", sigla: "GAL", padrao: false, ativo: true });
+    await rejeita(salvarDeposito(ctxA, { nome: "galpão", padrao: false, ativo: true }), /Já existe/);
+    const brita = await idProduto(empA, "Brita");
+    const areia = await idProduto(empA, "Areia");
+    const antes = await custosTransferidosPorProjeto(empA);
+    const noPadrao = await saldo("Areia", deposito);
+    await movimentar(ctxA, { tipo: "transferencia", depositoId: deposito, destinoId: galpao.id, linhas: [{ produtoId: areia, quantidade: 3 }] });
+    assert.equal(await saldo("Areia", galpao.id), 3);
+    assert.equal(await saldo("Areia", deposito), noPadrao - 3);
+    assert.deepEqual(await custosTransferidosPorProjeto(empA), antes, "entre depósitos não é gasto de projeto");
+    await rejeita(salvarDeposito(ctxA, { nome: "Galpão", padrao: false, ativo: false }, galpao.id), /ainda tem saldo/);
+
+    await rejeita(movimentar(ctxA, { tipo: "destinar", depositoId: galpao.id, obraId: a1, linhas: [{ produtoId: areia, quantidade: 1 }, { produtoId: brita, quantidade: 1 }] }), /Saldo insuficiente/);
+    assert.equal(await saldo("Areia", galpao.id), 3, "a primeira linha não ficou pela metade");
+    await movimentar(ctxA, { tipo: "destinar", depositoId: galpao.id, obraId: a1, linhas: [{ produtoId: areia, quantidade: 2 }] });
+    await movimentar(ctxA, { tipo: "devolver", depositoId: deposito, obraId: a1, linhas: [{ produtoId: areia, quantidade: 1 }] });
+    assert.equal(await saldo("Areia", galpao.id), 1);
+    await rejeita(movimentar(ctxB, { tipo: "entrada", depositoId: galpao.id, linhas: [{ produtoId: areia, quantidade: 1 }] }), /não encontrado/);
+  });
+
+  await teste("18. balanço lança só a diferença, preserva o que se moveu depois e não efetiva duas vezes", async () => {
+    const brita = await idProduto(empA, "Brita");
+    await movimentar(ctxA, { tipo: "entrada", linhas: [{ produtoId: brita, quantidade: 10 }] });
+    const inicial = await saldo("Brita", deposito);
+    const { id } = await criarBalanco(ctxA, deposito, "Dezembro");
+    let b = await obterBalanco(empA, id);
+    b = await gravarBalanco(ctxA, id, b.versao, { titulo: "Dezembro", itens: [{ produtoId: brita, contado: inicial - 2 }] });
+    assert.equal(b.linhas[0]?.sistema, inicial);
+    await movimentar(ctxA, { tipo: "entrada", linhas: [{ produtoId: brita, quantidade: 5 }] });
+    const feito = await efetivarBalanco(ctxA, id, b.versao);
+    assert.equal(feito.status, "efetivado");
+    assert.equal(await saldo("Brita", deposito), inicial + 5 - 2);
+    assert.equal(feito.falta, 2 * feito.linhas[0]!.custo);
+    await rejeita(efetivarBalanco(ctxA, id, feito.versao), /já foi efetivado/);
+    await rejeita(obterBalanco(empB, id), /não encontrado/);
   });
 }
 

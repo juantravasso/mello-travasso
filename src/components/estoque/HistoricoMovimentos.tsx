@@ -28,7 +28,7 @@ export function HistoricoMovimentos({
   const localDe = (m: MovimentoEstoque) => {
     const obra = obraPorId.get(m.obraId);
     if (!obra) return "";
-    const lugar = obra.ehDeposito ? "Depósito" : obra.nome;
+    const lugar = obra.nome;
     return m.tipo === "saida" ? `de ${lugar}` : m.tipo === "entrada" ? `em ${lugar}` : `em ${lugar}`;
   };
 

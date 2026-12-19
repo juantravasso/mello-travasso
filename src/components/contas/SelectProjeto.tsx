@@ -122,7 +122,7 @@ export function SelectProjeto({ label, value, onChange, opcoes, criarObra, atual
         </option>
         {opcoes.map((obra) => (
           <option key={obra.id} value={obra.id}>
-            {obra.ehDeposito ? "Depósito (estoque da empresa)" : obra.nome}
+            {obra.ehDeposito ? `${obra.nome} (estoque da empresa)` : obra.nome}
           </option>
         ))}
         <option value={VALOR_NOVO_PROJETO}>+ Novo projeto…</option>

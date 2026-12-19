@@ -12,11 +12,13 @@ export interface Obra {
   observacoes?: string;
   /** Local especial de estoque da empresa (um por empresa): não é projeto, não tem orçamento nem aparece nas listas de projetos. */
   ehDeposito?: boolean;
+  depositoPadrao?: boolean;
+  depositoInativo?: boolean;
   criadoEm: string; // ISO datetime
   atualizadoEm: string; // ISO datetime
 }
 
-export type NovaObraInput = Omit<Obra, "id" | "criadoEm" | "atualizadoEm" | "ehDeposito">;
+export type NovaObraInput = Omit<Obra, "id" | "criadoEm" | "atualizadoEm" | "ehDeposito" | "depositoPadrao" | "depositoInativo">;
 
 export interface ResumoFinanceiroObra {
   obraId: string;

@@ -6,7 +6,7 @@ import Link from "next/link";
 import { ObrasLista } from "@/components/obras/ObrasLista";
 import { FuncionariosLista } from "@/components/funcionarios/FuncionariosLista";
 import { ClientesLista } from "@/components/clientes/ClientesLista";
-import { FornecedoresLista } from "@/components/fornecedores/FornecedoresLista";
+import { TelaFornecedores } from "@/components/fornecedores/TelaFornecedores";
 import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { useAcesso } from "@/components/layout/AcessoContext";
@@ -25,7 +25,7 @@ const rotulos: Record<Aba, string> = {
   fornecedores: "Fornecedores",
 };
 
-// Fornecedores tem seu próprio botão "+ Novo" (abre modal, ver FornecedoresLista) — o header só cobre obras/funcionários.
+// Fornecedores tem seu próprio botão "+ Novo" (abre modal, ver TelaFornecedores) — o header só cobre obras/funcionários.
 const hrefsNovo: Record<"obras" | "funcionarios", string> = {
   obras: "/obras/novo",
   funcionarios: "/funcionarios/novo",
@@ -79,7 +79,7 @@ function CadastroPage() {
       {aba === "obras" && <ObrasLista />}
       {aba === "funcionarios" && <FuncionariosLista />}
       {aba === "clientes" && <ClientesLista />}
-      {aba === "fornecedores" && <FornecedoresLista />}
+      {aba === "fornecedores" && <TelaFornecedores />}
     </div>
   );
 }

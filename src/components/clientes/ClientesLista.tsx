@@ -10,12 +10,41 @@ import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Select } from "@/components/ui/Select";
-import { ROTULO_INDICATIVO_IE, ROTULO_MOEDA, ROTULO_TIPO_PESSOA } from "@/lib/clientes";
+import { TabelaCadastro, type Coluna } from "@/components/erp/TabelaCadastro";
+import { TelaModulo } from "@/components/erp/TelaModulo";
+import { formatarCodigoCliente, ROTULO_INDICATIVO_IE, ROTULO_MOEDA, ROTULO_TIPO_PESSOA } from "@/lib/clientes";
+import { formatarCpfCnpj } from "@/lib/documento";
+import { formatarTelefone } from "@/lib/rede/texto";
 import { UFS } from "@/lib/rede/ufs";
 import { ClienteCard } from "./ClienteCard";
 import { ClienteForm } from "./ClienteForm";
 
 const SEM_FILTROS: FiltrosCliente = {};
+
+const ICONE = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="10" cy="8" r="4" />
+    <path d="M3 21a7 7 0 0 1 14 0M19 8v6M16 11h6" />
+  </svg>
+);
+
+const COLUNAS: Coluna<Cliente>[] = [
+  { titulo: "Código", celula: (c) => <span className="tabular-nums text-muted">{formatarCodigoCliente(c.codigo)}</span> },
+  {
+    titulo: "Nome / Razão social",
+    celula: (c) => (
+      <>
+        {c.razaoSocial}
+        {c.nomeFantasia && c.nomeFantasia !== c.razaoSocial && <span className="block text-xs font-normal text-muted">{c.nomeFantasia}</span>}
+      </>
+    ),
+  },
+  { titulo: "CPF / CNPJ", celula: (c) => <span className="whitespace-nowrap tabular-nums">{formatarCpfCnpj(c.documento)}</span> },
+  { titulo: "Cidade", celula: (c) => [c.cidade, c.estado].filter(Boolean).join("/") || "—" },
+  { titulo: "Telefone", celula: (c) => <span className="whitespace-nowrap tabular-nums">{c.telefone ? formatarTelefone(c.telefone) : "—"}</span> },
+  { titulo: "E-mail", celula: (c) => c.email ?? "—" },
+  { titulo: "Grupo", celula: (c) => c.grupo ?? "—" },
+];
 
 export function ClientesLista() {
   const [busca, setBusca] = useState("");
@@ -48,9 +77,21 @@ export function ClientesLista() {
   ));
 
   return (
-    <div>
-      <div className="mb-4 flex items-end justify-between gap-3">
-        <Card className="flex-1">
+    <TelaModulo
+      titulo="Clientes"
+      icone={ICONE}
+      acoes={
+        <Button
+          tamanho="sm"
+          onClick={() => setModalNovoAberto(true)}
+          disabled={somenteLeitura}
+          title={somenteLeitura ? "Somente leitura: seu teste ou assinatura não está ativo. Os dados continuam disponíveis para consulta." : undefined}
+        >
+          + Novo cliente
+        </Button>
+      }
+    >
+        <Card className="p-3">
           <div className="flex items-end gap-3">
             <div className="min-w-0 flex-1">
               <Input
@@ -134,31 +175,18 @@ export function ClientesLista() {
             </div>
           )}
         </Card>
-        <Button
-          tamanho="sm"
-          onClick={() => setModalNovoAberto(true)}
-          disabled={somenteLeitura}
-          title={somenteLeitura ? "Somente leitura: seu teste ou assinatura não está ativo. Os dados continuam disponíveis para consulta." : undefined}
-        >
-          + Novo cliente
-        </Button>
-      </div>
 
       {carregando && <p className="text-sm text-muted">Carregando…</p>}
       {!carregando && clientes.length === 0 && (
         <p className="text-sm text-muted">{buscaAplicada || quantosFiltros > 0 ? "Nenhum cliente com essa busca e esses filtros." : "Nenhum cliente cadastrado ainda."}</p>
       )}
       {!carregando && clientes.length > 0 && (
-        <p className="mb-2 text-xs text-muted">
-          {clientes.length} cliente{clientes.length === 1 ? "" : "s"}
+        <p className="text-sm text-muted">
+          {clientes.length} cliente{clientes.length === 1 ? "" : "s"}. Duplo clique edita; ↑ ↓ e Enter funcionam no teclado.
         </p>
       )}
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        {clientes.map((c) => (
-          <ClienteCard key={c.id} cliente={c} onClick={() => setEmEdicao(c)} />
-        ))}
-      </div>
+      {clientes.length > 0 && <TabelaCadastro linhas={clientes} colunas={COLUNAS} principal={1} aoAbrir={setEmEdicao} cartao={(c) => <ClienteCard cliente={c} onClick={() => setEmEdicao(c)} />} />}
 
       {modalNovoAberto && (
         <Modal titulo="Novo cliente" tamanho="lg" onFechar={() => setModalNovoAberto(false)}>
@@ -194,6 +222,6 @@ export function ClientesLista() {
           />
         </Modal>
       )}
-    </div>
+    </TelaModulo>
   );
 }

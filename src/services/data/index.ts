@@ -140,6 +140,7 @@ import {
   listarFornecedores,
   obterFornecedorPorId,
   resolverFornecedor,
+  salvarFornecedor,
 } from "./server/fornecedoresActions";
 import { atualizarCliente, criarCliente, listarClientes, listarOpcoesClientes, obterClientePorId } from "./server/clientesActions";
 import {
@@ -231,6 +232,7 @@ export const fornecedoresRepositorio: FornecedoresRepositorio = {
   criar: criarFornecedor,
   atualizar: atualizarFornecedor,
   resolver: resolverFornecedor,
+  salvar: salvarFornecedor,
 };
 
 export const estoqueRepositorio: EstoqueRepositorio = {

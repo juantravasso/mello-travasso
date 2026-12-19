@@ -13,6 +13,9 @@ const camposFornecedor = {
   cidade: z.string().trim().max(100).optional(),
   estado: z.string().trim().max(2).optional(),
   observacao: z.string().trim().max(2000).optional(),
+  nomeFantasia: z.string().trim().max(160).optional(),
+  situacaoReceita: z.string().trim().max(60).optional(),
+  ativo: z.boolean().optional(),
 };
 
 export const novoFornecedorSchema = z.object(camposFornecedor).strict();

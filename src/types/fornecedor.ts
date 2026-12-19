@@ -13,11 +13,15 @@ export interface Fornecedor {
   cidade?: string;
   estado?: string;
   observacao?: string;
+  codigo?: number;
+  nomeFantasia?: string;
+  situacaoReceita?: string;
+  ativo: boolean;
   criadoEm: string;
   atualizadoEm: string;
 }
 
-export type NovoFornecedorInput = Omit<Fornecedor, "id" | "criadoEm" | "atualizadoEm">;
+export type NovoFornecedorInput = Omit<Fornecedor, "id" | "codigo" | "ativo" | "criadoEm" | "atualizadoEm"> & { ativo?: boolean };
 
 export interface FiltrosFornecedor {
   busca?: string;

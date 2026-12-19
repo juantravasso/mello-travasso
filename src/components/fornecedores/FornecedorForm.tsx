@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Fornecedor, NovoFornecedorInput } from "@/types";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { Select } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
 import { formatarCpfCnpj } from "@/lib/documento";
 import { buscarEmpresaPorCnpj } from "@/lib/lookupPublico";
@@ -36,6 +37,9 @@ export function FornecedorForm({ fornecedor, onSalvar, onCancelar }: FornecedorF
   const [buscandoCnpj, setBuscandoCnpj] = useState(false);
   const [avisoBusca, setAvisoBusca] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [nomeFantasia, setNomeFantasia] = useState(fornecedor?.nomeFantasia ?? "");
+  const [situacaoReceita, setSituacaoReceita] = useState(fornecedor?.situacaoReceita ?? "");
+  const [ativo, setAtivo] = useState(fornecedor?.ativo === false ? "nao" : "sim");
 
   const valido = nome.trim() !== "";
 
@@ -59,7 +63,9 @@ export function FornecedorForm({ fornecedor, onSalvar, onCancelar }: FornecedorF
         setAvisoBusca("CNPJ não encontrado na Receita — preencha os dados manualmente.");
         return;
       }
-      setNome((atual) => preencherSeVazio(atual, empresa.nome));
+      setNome((atual) => preencherSeVazio(atual, empresa.razaoSocial ?? empresa.nome));
+      setNomeFantasia((atual) => preencherSeVazio(atual, empresa.nomeFantasia));
+      setSituacaoReceita(empresa.situacaoCadastral ?? "");
       setTelefone((atual) => preencherSeVazio(atual, empresa.telefone));
       setEmail((atual) => preencherSeVazio(atual, empresa.email));
       setCep((atual) => preencherSeVazio(atual, empresa.cep));
@@ -90,6 +96,9 @@ export function FornecedorForm({ fornecedor, onSalvar, onCancelar }: FornecedorF
         cidade: cidade.trim() || undefined,
         estado: estado.trim() || undefined,
         observacao: observacao.trim() || undefined,
+        nomeFantasia: nomeFantasia.trim() || undefined,
+        situacaoReceita: situacaoReceita || undefined,
+        ativo: ativo === "sim",
       });
     } finally {
       setSalvando(false);
@@ -98,7 +107,8 @@ export function FornecedorForm({ fornecedor, onSalvar, onCancelar }: FornecedorF
 
   return (
     <div className="flex flex-col gap-3">
-      <Input label="Nome" value={nome} onChange={(e) => setNome(e.target.value)} autoFocus />
+      <Input label="Nome ou razão social" value={nome} onChange={(e) => setNome(e.target.value)} autoFocus />
+      <Input label="Nome fantasia" value={nomeFantasia} onChange={(e) => setNomeFantasia(e.target.value)} />
       <div className="grid grid-cols-2 gap-3">
         <Input
           label="CNPJ ou CPF"
@@ -110,6 +120,9 @@ export function FornecedorForm({ fornecedor, onSalvar, onCancelar }: FornecedorF
         <Input label="Telefone" value={telefone} onChange={(e) => setTelefone(e.target.value)} />
       </div>
       {buscandoCnpj && <p className="text-xs text-muted">Buscando dados do CNPJ…</p>}
+      {situacaoReceita && (
+        <p className={`text-xs ${situacaoReceita.toUpperCase() === "ATIVA" ? "text-success" : "text-danger"}`}>Situação na Receita: {situacaoReceita}</p>
+      )}
       <Input label="E-mail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
 
       <div className="grid grid-cols-2 gap-3">
@@ -135,6 +148,10 @@ export function FornecedorForm({ fornecedor, onSalvar, onCancelar }: FornecedorF
         <Input label="Estado (UF)" value={estado} maxLength={2} onChange={(e) => setEstado(e.target.value.toUpperCase())} />
       </div>
 
+      <Select label="Situação" value={ativo} onChange={(e) => setAtivo(e.target.value)}>
+        <option value="sim">Ativo</option>
+        <option value="nao">Inativo (some das listas de escolha)</option>
+      </Select>
       <Textarea label="Observação" value={observacao} onChange={(e) => setObservacao(e.target.value)} />
 
       <div className="flex gap-3 pt-2">

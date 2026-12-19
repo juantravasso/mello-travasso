@@ -144,12 +144,18 @@ model Fornecedor {
   cidade       String?
   estado       String?
   observacao   String?
+  /// Sequencial por empresa, dado pelo banco (gatilho numerar_fornecedor).
+  codigo          Int?
+  nomeFantasia    String?
+  situacaoReceita String?
+  ativo           Boolean @default(true)
   criadoEm     String
   atualizadoEm String
 
   contas  ContaFinanceira[]
   compras Compra[]
 
+  @@unique([empresaId, codigo])
   @@index([empresaId])
   @@index([nome])
   @@index([documento])

@@ -107,7 +107,7 @@ export function SelectFornecedor({
         <option value="" disabled>
           Selecione o fornecedor
         </option>
-        {fornecedores.map((fornecedor) => (
+        {fornecedores.filter((f) => f.ativo || f.id === fornecedorId).map((fornecedor) => (
           <option key={fornecedor.id} value={fornecedor.id}>
             {fornecedor.nome}
           </option>

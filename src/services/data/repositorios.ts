@@ -168,6 +168,7 @@ export interface FornecedoresRepositorio {
   criar(input: NovoFornecedorInput): Promise<Fornecedor>;
   atualizar(id: string, input: Partial<NovoFornecedorInput>): Promise<Fornecedor>;
   resolver(nome: string, documento?: string): Promise<Fornecedor>;
+  salvar(input: NovoFornecedorInput, id?: string): Promise<ResultadoAction<Fornecedor>>;
 }
 
 export interface EstoqueRepositorio {

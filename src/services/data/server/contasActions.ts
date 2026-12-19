@@ -6,6 +6,7 @@ import type {
   BaixarContaInput,
   BaixarContasEmLoteInput,
   CancelarContaInput,
+  EstornarBaixaInput,
   CompromissoItem,
   ContaFinanceira,
   FiltrosContaFinanceira,
@@ -16,6 +17,7 @@ import type {
   TipoConta,
 } from "@/types";
 import * as core from "./contasCore.server";
+import { executar } from "./resultado.server";
 
 // Contas a pagar e a receber pelo site: aqui só se confere quem chama (sessão, plano, módulo, somente leitura). A regra
 // está em contasCore.server.ts, a mesma usada pelo assistente do WhatsApp.
@@ -45,6 +47,15 @@ export async function atualizarConta(id: string, input: Partial<NovaContaFinance
 
 export async function baixarConta(input: BaixarContaInput): Promise<ContaFinanceira> {
   return core.baixarConta(await escrita(), input);
+}
+
+/** A baixa completa (parcial, juros, dividida) e o estorno devolvem a mensagem de erro para a tela. */
+export async function registrarBaixa(input: BaixarContaInput): Promise<ResultadoAction<ContaFinanceira>> {
+  return executar(async () => core.baixarConta(await escrita(), input));
+}
+
+export async function estornarBaixa(input: EstornarBaixaInput): Promise<ResultadoAction<ContaFinanceira>> {
+  return executar(async () => core.estornarBaixa(await escrita(), input));
 }
 
 export async function baixarContasEmLote(input: BaixarContasEmLoteInput): Promise<ResultadoAction<ResultadoBaixaEmLote>> {

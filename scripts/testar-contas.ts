@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 import { PrismaClient } from "@prisma/client";
 import * as contas from "../src/services/data/server/contasCore.server";
+import { saldosDasContas } from "../src/services/data/server/bancosCore.server";
 import type { ContextoContas } from "../src/services/data/server/contasCore.server";
 import type { NovaContaFinanceiraInput } from "../src/types";
 
@@ -155,6 +156,41 @@ async function main(): Promise<void> {
     assert.equal(baixada.contaBancariaId, deA.id);
     assert.equal(baixada.contaBancariaNome, "Banco A");
     await rejeita(contas.baixarConta(donoA, { contaId: c.id, dataBaixa: hoje() }), /em aberto/);
+  });
+
+  await teste("10. baixa parcial com juros divide o rateio sem perder centavo, e o estorno devolve o principal", async () => {
+    const outra = await prisma.obra.create({ data: { empresaId: A.empresaId, nome: "Casa 2", cliente: "Cliente", status: "em_andamento", dataInicio: "2026-11-01", criadoEm: iso(), atualizadoEm: iso() } });
+    const c = await contas.criarConta(donoA, nova(A.obraId, { valor: 100 }));
+    await prisma.rateioConta.createMany({ data: [{ contaFinanceiraId: c.id, obraId: A.obraId, valorCentavos: 6667 }, { contaFinanceiraId: c.id, obraId: outra.id, valorCentavos: 3333 }] });
+    const resto = await contas.baixarConta(donoA, { contaId: c.id, dataBaixa: hoje(), valor: 40, juros: 2, novoVencimento: "2027-01-10" });
+    assert.equal(resto.status, "em_aberto");
+    assert.equal(resto.valor, 60);
+    assert.equal(resto.dataVencimento, "2027-01-10");
+    assert.equal(resto.rateios!.reduce((t, r) => t + Math.round(r.valor * 100), 0), 6000);
+    const linha = await prisma.contaFinanceira.findFirstOrThrow({ where: { origemParcialId: c.id } });
+    const paga = (await contas.obterContaPorId(donoA, linha.id))!;
+    assert.deepEqual([paga.status, paga.valor, paga.juros], ["baixada", 42, 2]);
+    assert.equal(paga.rateios!.reduce((t, r) => t + Math.round(r.valor * 100), 0), 4200);
+    await rejeita(contas.cancelarConta(donoA, { contaId: c.id }), /parte já paga/);
+    const desfeita = await contas.estornarBaixa(donoA, { contaId: paga.id, motivo: "lancei errado" });
+    assert.deepEqual([desfeita.status, desfeita.valor, desfeita.juros], ["em_aberto", 40, undefined]);
+    assert.equal(desfeita.rateios!.reduce((t, r) => t + Math.round(r.valor * 100), 0), 4000);
+    await rejeita(contas.estornarBaixa(donoB, { contaId: paga.id, motivo: "de outra empresa" }), /não encontrada/);
+    await rejeita(contas.baixarConta(donoA, { contaId: c.id, dataBaixa: hoje(), valor: 60.01 }), /passou do que está em aberto/);
+  });
+
+  await teste("11. baixa dividida grava as partes, exige que fechem o total e o estorno as remove", async () => {
+    const banco = await prisma.contaBancaria.findFirstOrThrow({ where: { empresaId: A.empresaId } });
+    const c = await contas.criarConta(donoA, nova(A.obraId, { valor: 100 }));
+    const partes = [{ formaPagamento: "pix", contaBancariaId: banco.id, valor: 30 }, { formaPagamento: "dinheiro", contaBancariaId: banco.id, valor: 60 }];
+    await rejeita(contas.baixarConta(donoA, { contaId: c.id, dataBaixa: hoje(), partes }), /Faltam/);
+    const baixada = await contas.baixarConta(donoA, { contaId: c.id, dataBaixa: hoje(), desconto: 10, partes });
+    assert.deepEqual([baixada.status, baixada.valor, baixada.partesBaixa?.length, baixada.contaBancariaId], ["baixada", 90, 2, undefined]);
+    const comPartes = (await saldosDasContas(A.empresaId))[0]!.centavos;
+    const desfeita = await contas.estornarBaixa(donoA, { contaId: c.id, motivo: "teste" });
+    assert.equal((await saldosDasContas(A.empresaId))[0]!.centavos - comPartes, 9000, "as partes contavam no saldo do banco");
+    assert.deepEqual([desfeita.status, desfeita.valor, desfeita.partesBaixa], ["em_aberto", 100, undefined]);
+    assert.equal(await prisma.parteBaixa.count({ where: { contaId: c.id } }), 0);
   });
 }
 

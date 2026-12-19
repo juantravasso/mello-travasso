@@ -114,6 +114,14 @@ model ContaFinanceira {
   contaBancaria            ContaBancaria? @relation(fields: [contaBancariaId], references: [id], onDelete: Restrict)
   /// Entrada ou saída lançada direto no banco (já nasce baixada; estornar cancela em vez de reabrir).
   movimentoAvulso          Boolean       @default(false)
+  /// Na baixa, `valorCentavos` passa a ser o que de fato saiu ou entrou; o principal é valor − juros − multa + desconto.
+  jurosCentavos            BigInt        @default(0)
+  multaCentavos            BigInt        @default(0)
+  descontoCentavos         BigInt        @default(0)
+  /// Parte paga de uma baixa parcial aponta para a conta que continuou em aberto.
+  origemParcialId          String?
+  /// Preenchido quando uma única baixa foi dividida em várias formas ou contas.
+  partesBaixa              ParteBaixa[]
   /// Array de EventoHistorico ({ id, tipo, usuario, data, detalhes? }) — ver src/types/contaFinanceira.ts
   historico                Json          @default("[]")
   criadoEm                 String
@@ -128,6 +136,7 @@ model ContaFinanceira {
   @@index([tipo, status])
   @@index([fornecedorId])
   @@index([contaBancariaId])
+  @@index([origemParcialId])
 }
 
 // Cadastro de fornecedores, usado para preencher/filtrar o favorecido das
@@ -441,6 +450,7 @@ model Empresa {
   contasDoPlano ContaDoPlano[]
   contasBancarias ContaBancaria[]
   transferencias  TransferenciaBancaria[]
+  partesBaixa     ParteBaixa[]
 
   @@index([convidadaPorId])
 }
@@ -1924,6 +1934,7 @@ model ContaBancaria {
   formas        ConfiguracaoFormaPagamento[]
   saidasPara    TransferenciaBancaria[]      @relation("origem")
   entradasVindo TransferenciaBancaria[]      @relation("destino")
+  partesBaixa   ParteBaixa[]
 
   @@unique([empresaId, nome])
 }
@@ -1946,4 +1957,20 @@ model TransferenciaBancaria {
   canceladaPor  String?
 
   @@index([empresaId, data])
+}
+
+/// Uma das formas/contas de uma baixa dividida (ex.: parte em dinheiro, parte no Pix).
+model ParteBaixa {
+  id              String          @id @default(uuid())
+  empresaId       String
+  empresa         Empresa         @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  contaId         String
+  conta           ContaFinanceira @relation(fields: [contaId], references: [id], onDelete: Cascade)
+  contaBancariaId String?
+  contaBancaria   ContaBancaria?  @relation(fields: [contaBancariaId], references: [id], onDelete: Cascade)
+  formaPagamento  String?
+  valorCentavos   BigInt
+
+  @@index([contaId])
+  @@index([contaBancariaId])
 }

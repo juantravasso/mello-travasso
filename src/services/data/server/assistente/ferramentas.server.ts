@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import type Anthropic from "@anthropic-ai/sdk";
 import { prisma } from "@/lib/prisma";
+import { saldosDasContas } from "../bancosCore.server";
 import { ACESSO, type ModuloChave } from "@/lib/auth/modulos";
 import type { ContaFinanceira } from "@/types";
 import * as contas from "../contasCore.server";
@@ -149,7 +150,7 @@ const resumoFinanceiro = ferramenta({
   nome: "resumo_financeiro",
   descricao:
     "Totais de um período: quanto foi pago (saídas) e recebido (entradas, o faturamento recebido) pela data da baixa, o que vence no período e segue em aberto, o que está atrasado (vencido antes de hoje, de qualquer data), o resultado (recebido − pago) e o pago por categoria. " +
-    "Use para: quanto gastei, quanto faturei, resumo do dia/semana/mês, comparar meses (chame uma vez por mês). O Elo não tem saldo bancário: 'caixa' aqui é recebido − pago no período.",
+    "Use para: quanto gastei, quanto faturei, resumo do dia/semana/mês, comparar meses (chame uma vez por mês). Para saldo de conta bancária ou dinheiro em caixa use saldo_bancario.",
   entrada: z.object({ de: data, ate: data }).strict(),
   modulos: LER_CONTAS,
   async executar(ctx, a) {
@@ -181,7 +182,24 @@ export async function contaPelaRef(ctx: ContextoContas, ref: string): Promise<Co
   return contas.obterContaPorId(ctx, achadas[0].id);
 }
 
-export const FERRAMENTAS_DE_LEITURA: readonly Ferramenta[] = [listarContas, resumoFinanceiro, detalharConta] as readonly Ferramenta[];
+const saldoBancario = ferramenta({
+  nome: "saldo_bancario",
+  descricao: "Saldo atual de cada conta (dinheiro, banco, cofre, aplicação) e o total. Use para: quanto tenho no banco, saldo do Itaú, quanto há em caixa. É só consulta.",
+  entrada: z.object({}).strict(),
+  modulos: ["bancos"],
+  async executar(ctx) {
+    const contasDaEmpresa = await saldosDasContas(ctx.contas.empresaId);
+    if (contasDaEmpresa.length === 0) return { dados: { erro: "Nenhuma conta cadastrada na tela Bancos." } };
+    return {
+      dados: {
+        contas: contasDaEmpresa.map((c) => ({ nome: c.nome, saldo: c.centavos / 100 })),
+        total: contasDaEmpresa.reduce((s, c) => s + c.centavos, 0) / 100,
+      },
+    };
+  },
+});
+
+export const FERRAMENTAS_DE_LEITURA: readonly Ferramenta[] = [listarContas, resumoFinanceiro, detalharConta, saldoBancario] as readonly Ferramenta[];
 
 export function definicaoParaIA(f: Ferramenta): Anthropic.Beta.BetaTool {
   const esquema = z.toJSONSchema(f.entrada, { io: "input" }) as Record<string, unknown>;

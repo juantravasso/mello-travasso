@@ -7,16 +7,10 @@ import { Modal } from "@/components/ui/Modal";
 import { Select } from "@/components/ui/Select";
 import { useCatalogoCategorias, useCatalogoFormasPagamento } from "@/hooks/useCatalogo";
 import { TIPOS_CONTA_BANCARIA, type TipoContaBancaria } from "@/lib/erp/bancos";
-import { hojeISO } from "@/lib/formatadores";
+import { hojeISO, lerNumero as numero } from "@/lib/formatadores";
 import { mensagemDeErro } from "@/lib/mensagemErroAcao";
 import { lancarMovimentoBancario, salvarContaBancaria, transferirEntreContas } from "@/services/data/server/bancosActions";
 import type { ContaBancariaResumo, Obra, ResultadoAction } from "@/types";
-
-/** "1.234,56" ou "1234.56" para número. */
-function numero(texto: string): number {
-  const limpo = texto.trim();
-  return Number(limpo.includes(",") ? limpo.replace(/\./g, "").replace(",", ".") : limpo);
-}
 
 function Formulario({ titulo, onFechar, onSalvar, valido, rotulo, children }: { titulo: string; onFechar: () => void; onSalvar: () => Promise<ResultadoAction<unknown>>; valido: boolean; rotulo: string; children: ReactNode }) {
   const [enviando, setEnviando] = useState(false);

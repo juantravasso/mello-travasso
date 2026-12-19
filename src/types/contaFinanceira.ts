@@ -12,7 +12,7 @@ export type CategoriaContaReceber = string;
 export type CategoriaConta = string;
 export type FormaPagamento = string;
 
-export type TipoEventoHistorico = "criacao" | "edicao" | "baixa" | "cancelamento";
+export type TipoEventoHistorico = "criacao" | "edicao" | "baixa" | "baixa_parcial" | "estorno" | "cancelamento";
 
 export interface EventoHistorico {
   id: string;
@@ -57,6 +57,12 @@ export interface ContaFinanceira {
   contaBancariaNome?: string;
   /** Entrada ou saída lançada direto no banco. */
   movimentoAvulso?: boolean;
+  /** Acréscimos e desconto da baixa: `valor` já é o total que saiu ou entrou. */
+  juros?: number;
+  multa?: number;
+  desconto?: number;
+  /** Quando a baixa foi dividida em várias formas ou contas. */
+  partesBaixa?: { formaPagamento?: string; contaBancariaNome?: string; valor: number }[];
   comprovanteUrl: string;
   origemNotaFiscal: boolean;
   notaFiscalId?: string; // referencia ao registro de NF quando origemNotaFiscal = true
@@ -78,7 +84,7 @@ export interface ContaFinanceira {
 
 export type NovaContaFinanceiraInput = Omit<
   ContaFinanceira,
-  "id" | "status" | "dataBaixa" | "historico" | "motivoCancelamento" | "criadoEm" | "atualizadoEm" | "contaBancariaId" | "contaBancariaNome" | "movimentoAvulso"
+  "id" | "status" | "dataBaixa" | "historico" | "motivoCancelamento" | "criadoEm" | "atualizadoEm" | "contaBancariaId" | "contaBancariaNome" | "movimentoAvulso" | "juros" | "multa" | "desconto" | "partesBaixa"
 >;
 
 export interface FiltrosContaFinanceira {
@@ -97,6 +103,17 @@ export interface BaixarContaInput {
   dataBaixa: string; // ISO date
   /** Sem ela, vale a conta padrão da forma de pagamento. */
   contaBancariaId?: string;
+  /** Principal baixado agora; sem isto, tudo que está em aberto. */
+  valor?: number;
+  juros?: number;
+  multa?: number;
+  desconto?: number;
+  /** Forma com que foi pago (troca a forma da conta). */
+  formaPagamento?: string;
+  /** Novo vencimento do que continuar em aberto numa baixa parcial. */
+  novoVencimento?: string;
+  /** Baixa dividida: a soma tem de fechar principal + juros + multa − desconto. */
+  partes?: { formaPagamento?: string; contaBancariaId?: string; valor: number }[];
 }
 
 export interface BaixarContasEmLoteInput {
@@ -125,4 +142,9 @@ export interface CancelarContaInput {
 export interface ResultadoCancelamentoConta {
   conta: ContaFinanceira;
   avisoEstoque?: string;
+}
+
+export interface EstornarBaixaInput {
+  contaId: string;
+  motivo: string;
 }

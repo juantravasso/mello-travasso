@@ -41,7 +41,21 @@ export const baixarContaSchema = z
     contaId: z.string().uuid(),
     dataBaixa: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida"),
     contaBancariaId: z.string().uuid().optional(),
+    valor: z.number().positive().max(100_000_000).optional(),
+    juros: z.number().min(0).max(100_000_000).optional(),
+    multa: z.number().min(0).max(100_000_000).optional(),
+    desconto: z.number().min(0).max(100_000_000).optional(),
+    formaPagamento: z.string().trim().min(1).max(100).optional(),
+    novoVencimento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida").optional(),
+    partes: z
+      .array(z.object({ formaPagamento: z.string().trim().min(1).max(100).optional(), contaBancariaId: z.string().uuid().optional(), valor: z.number().positive().max(100_000_000) }).strict())
+      .max(10)
+      .optional(),
   })
+  .strict();
+
+export const estornarBaixaSchema = z
+  .object({ contaId: z.string().uuid(), motivo: z.string().trim().min(3, "Escreva o motivo do estorno.").max(500) })
   .strict();
 
 export const baixarEmLoteSchema = z

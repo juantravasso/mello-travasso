@@ -329,8 +329,8 @@ export async function listarCompras(ctx: ContextoCompra, filtros: unknown): Prom
   const idsParcelamento = principais.flatMap((p) => (p.parcelamentoId ? [p.parcelamentoId] : []));
   const contas = idsPrincipais.length
     ? await prisma.contaFinanceira.findMany({
-        where: { empresaId: ctx.empresaId, OR: [{ id: { in: idsPrincipais } }, ...(idsParcelamento.length ? [{ parcelamentoId: { in: idsParcelamento } }] : [])] },
-        select: { id: true, parcelamentoId: true, valorCentavos: true, status: true },
+        where: { empresaId: ctx.empresaId, OR: [{ id: { in: idsPrincipais } }, { origemParcialId: { in: idsPrincipais } }, ...(idsParcelamento.length ? [{ parcelamentoId: { in: idsParcelamento } }] : [])] },
+        select: { id: true, parcelamentoId: true, origemParcialId: true, valorCentavos: true, status: true },
       })
     : [];
   const parcelamentoDaPrincipal = new Map(principais.map((p) => [p.id, p.parcelamentoId]));
@@ -342,7 +342,7 @@ export async function listarCompras(ctx: ContextoCompra, filtros: unknown): Prom
     if (l.status === "efetivada" && l.contaFinanceiraId) {
       const parcelamento = parcelamentoDaPrincipal.get(l.contaFinanceiraId);
       for (const c of contas) {
-        if (c.id !== l.contaFinanceiraId && !(parcelamento && c.parcelamentoId === parcelamento)) continue;
+        if (c.id !== l.contaFinanceiraId && c.origemParcialId !== l.contaFinanceiraId && !(parcelamento && c.parcelamentoId === parcelamento)) continue;
         if (c.status === "cancelada") continue;
         quantas++;
         if (c.status === "baixada") pagos += deCentavos(c.valorCentavos);
@@ -496,7 +496,7 @@ export async function cancelarCompra(ctx: ContextoCompra, entrada: unknown): Pro
     : null;
   const contas = principal
     ? await prisma.contaFinanceira.findMany({
-        where: { empresaId: ctx.empresaId, ...(principal.parcelamentoId ? { parcelamentoId: principal.parcelamentoId } : { id: principal.id }) },
+        where: { empresaId: ctx.empresaId, ...(principal.parcelamentoId ? { parcelamentoId: principal.parcelamentoId } : { OR: [{ id: principal.id }, { origemParcialId: principal.id }] }) },
         select: { id: true, status: true, historico: true },
       })
     : [];

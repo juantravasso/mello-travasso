@@ -14,26 +14,24 @@ import { Textarea } from "@/components/ui/Textarea";
 import { StatusContaBadge } from "@/components/ui/StatusContaBadge";
 import { HistoricoConta } from "./HistoricoConta";
 import { ModalCancelarConta } from "./ModalCancelarConta";
+import { ModalBaixa } from "@/components/contas/ModalBaixa";
+import { ModalEstornarBaixa } from "@/components/contas/ModalEstornarBaixa";
 import { ModalConfirmarBaixa } from "./ModalConfirmarBaixa";
-import { SelecionarContaBancaria, useContasParaBaixa } from "@/components/financeiro/SelecionarContaBancaria";
 import { SelectComCriacao } from "./SelectComCriacao";
 import { SelectFornecedor } from "./SelectFornecedor";
 import { SelectProjeto } from "./SelectProjeto";
 import { lancadoPor } from "@/lib/autoria";
-import { formatarData, formatarMoeda, hojeISO } from "@/lib/formatadores";
+import { formatarData, formatarMoeda } from "@/lib/formatadores";
 
 export function ContaDetalhe({ contaId }: { contaId: string }) {
-  const { conta, carregando, darBaixa, cancelar, atualizar } = useConta(contaId);
+  const { conta, carregando, darBaixa, cancelar, atualizar, recarregar } = useConta(contaId);
   const { obras, locais, criarObra, atualizarObra } = useObras();
   const { fornecedores, criarFornecedor, atualizarFornecedor } = useFornecedores();
   const { somenteLeitura } = useStatusPlano();
   const categoriasCatalogo = useCatalogoCategorias(conta?.tipo ?? "pagar");
   const formasCatalogo = useCatalogoFormasPagamento();
 
-  const [dataBaixa, setDataBaixa] = useState(hojeISO());
-  const bancos = useContasParaBaixa();
-  const [bancoEscolhido, setBancoEscolhido] = useState<string | null>(null);
-  const [baixando, setBaixando] = useState(false);
+  const [janela, setJanela] = useState<"baixa" | "estorno" | null>(null);
   const [modalCancelarAberto, setModalCancelarAberto] = useState(false);
   const [modalConfirmarBaixaAberto, setModalConfirmarBaixaAberto] = useState(false);
   const [avisoEstoque, setAvisoEstoque] = useState<string | null>(null);
@@ -52,8 +50,11 @@ export function ContaDetalhe({ contaId }: { contaId: string }) {
   // A aba escondida roda os efeitos de novo ao voltar: preencher outra vez apagaria o que estava sendo editado.
   const contaPreenchida = useRef<string | null>(null);
   useEffect(() => {
-    if (!conta || conta.status !== "em_aberto" || contaPreenchida.current === conta.id) return;
-    contaPreenchida.current = conta.id;
+    if (!conta || conta.status !== "em_aberto") return;
+    // Baixa parcial e estorno mudam o valor sem mudar a conta: cada evento novo no histórico preenche de novo.
+    const versao = `${conta.id}:${conta.historico.length}`;
+    if (contaPreenchida.current === versao) return;
+    contaPreenchida.current = versao;
     setValor(String(conta.valor));
     setDescricao(conta.descricao);
     setFavorecido(conta.favorecidoOuCliente);
@@ -63,10 +64,9 @@ export function ContaDetalhe({ contaId }: { contaId: string }) {
     setCategoria(conta.categoria ?? "");
     setFormaPagamento(conta.formaPagamento ?? "");
     setObservacao(conta.observacao ?? "");
-    // Só preenche o formulário quando a conta muda de identidade (carregou pela
-    // 1ª vez) — reflete só o que foi salvo depois, sem sobrescrever a edição em curso.
+    // Fora isso, não sobrescreve a edição em curso.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conta?.id]);
+  }, [conta?.id, conta?.historico.length]);
 
   if (carregando) return <p className="text-sm text-muted">Carregando…</p>;
   if (!conta) return <p className="text-sm text-danger">Conta não encontrada.</p>;
@@ -78,17 +78,6 @@ export function ContaDetalhe({ contaId }: { contaId: string }) {
   const rotuloParte = conta.tipo === "pagar" ? "Favorecido" : "Cliente";
   const rotuloAcao = conta.tipo === "pagar" ? "Dar baixa (marcar como paga)" : "Marcar como recebida";
   const podeEditar = conta.status === "em_aberto";
-
-  const contaBancariaId = bancoEscolhido ?? bancos.padraoPorForma[conta.formaPagamento ?? ""] ?? "";
-
-  async function confirmarBaixa() {
-    setBaixando(true);
-    try {
-      await darBaixa({ contaId, dataBaixa, contaBancariaId: contaBancariaId || undefined });
-    } finally {
-      setBaixando(false);
-    }
-  }
 
   async function confirmarCancelamento(motivo: string) {
     const resultado = await cancelar({ contaId, motivo: motivo || undefined });
@@ -184,6 +173,10 @@ export function ContaDetalhe({ contaId }: { contaId: string }) {
         <DetalheLinha rotulo="Data de vencimento" valor={formatarData(conta.dataVencimento)} />
         {conta.dataBaixa && <DetalheLinha rotulo="Data de baixa" valor={formatarData(conta.dataBaixa)} />}
         {conta.status === "baixada" && conta.contaBancariaNome && <DetalheLinha rotulo="Conta bancária" valor={conta.contaBancariaNome} />}
+        {conta.juros && <DetalheLinha rotulo="Juros" valor={formatarMoeda(conta.juros)} />}
+        {conta.multa && <DetalheLinha rotulo="Multa" valor={formatarMoeda(conta.multa)} />}
+        {conta.desconto && <DetalheLinha rotulo="Desconto" valor={formatarMoeda(conta.desconto)} />}
+        {conta.partesBaixa?.map((p, i) => <DetalheLinha key={i} rotulo={`Parte ${i + 1}`} valor={[formatarMoeda(p.valor), p.contaBancariaNome].filter(Boolean).join(" · ")} />)}
         {conta.motivoCancelamento && <DetalheLinha rotulo="Motivo do cancelamento" valor={conta.motivoCancelamento} />}
         {conta.origemNotaFiscal && <DetalheLinha rotulo="Origem" valor="Nota fiscal" />}
       </Card>
@@ -281,18 +274,43 @@ export function ContaDetalhe({ contaId }: { contaId: string }) {
           {somenteLeitura && (
             <p className="text-sm text-muted">Somente leitura: seu teste ou assinatura não está ativo. Os dados continuam disponíveis para consulta.</p>
           )}
-          <Input label="Data" type="date" value={dataBaixa} onChange={(e) => setDataBaixa(e.target.value)} />
-          <SelecionarContaBancaria rotulo={conta.tipo === "pagar" ? "Saiu de qual conta" : "Entrou em qual conta"} opcoes={bancos} value={contaBancariaId} onChange={setBancoEscolhido} />
-          <Button onClick={confirmarBaixa} disabled={baixando || somenteLeitura || (bancos.contas.length > 0 && !contaBancariaId)}>
-            {baixando ? "Salvando…" : rotuloAcao}
+          <Button onClick={() => setJanela("baixa")} disabled={somenteLeitura}>
+            {rotuloAcao}
           </Button>
-          <Button variante="outline" onClick={() => setModalCancelarAberto(true)} disabled={baixando || somenteLeitura}>
+          <Button variante="outline" onClick={() => setModalCancelarAberto(true)} disabled={somenteLeitura}>
             Cancelar lançamento
           </Button>
         </Card>
       )}
 
+      {conta.status === "baixada" && !conta.movimentoAvulso && (
+        <Button variante="outline" onClick={() => setJanela("estorno")} disabled={somenteLeitura}>
+          Estornar baixa
+        </Button>
+      )}
+
       <HistoricoConta eventos={conta.historico} />
+
+      {janela === "baixa" && (
+        <ModalBaixa
+          conta={conta}
+          onFechar={() => setJanela(null)}
+          onFeito={async () => {
+            setJanela(null);
+            await recarregar();
+          }}
+        />
+      )}
+      {janela === "estorno" && (
+        <ModalEstornarBaixa
+          conta={conta}
+          onFechar={() => setJanela(null)}
+          onFeito={async () => {
+            setJanela(null);
+            await recarregar();
+          }}
+        />
+      )}
 
       {modalCancelarAberto && (
         <ModalCancelarConta onFechar={() => setModalCancelarAberto(false)} onConfirmar={confirmarCancelamento} />

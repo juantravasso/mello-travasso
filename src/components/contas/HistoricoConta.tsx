@@ -7,6 +7,8 @@ const ROTULOS: Record<EventoHistorico["tipo"], string> = {
   criacao: "Criada por",
   edicao: "Editada por",
   baixa: "Baixada por",
+  baixa_parcial: "Baixa parcial por",
+  estorno: "Estornada por",
   cancelamento: "Cancelada por",
 };
 
@@ -14,6 +16,8 @@ const TONS: Record<EventoHistorico["tipo"], string> = {
   criacao: "bg-info",
   edicao: "bg-primary",
   baixa: "bg-success",
+  baixa_parcial: "bg-success",
+  estorno: "bg-warning",
   cancelamento: "bg-danger",
 };
 

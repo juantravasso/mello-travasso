@@ -37,5 +37,5 @@ export function useConta(id: string) {
     [id],
   );
 
-  return { conta, carregando, darBaixa, cancelar, atualizar };
+  return { conta, carregando, darBaixa, cancelar, atualizar, recarregar };
 }

@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { ContaForm } from "@/components/contas/ContaForm";
 import { ContaListItem } from "@/components/contas/ContaListItem";
 import { ModalBaixaEmLote } from "@/components/contas/ModalBaixaEmLote";
+import { ModalBaixa } from "@/components/contas/ModalBaixa";
 import { TelaModulo } from "@/components/erp/TelaModulo";
 import { ThOrdenavel } from "@/components/erp/ThOrdenavel";
 import { useStatusPlano } from "@/components/layout/StatusPlanoContext";
@@ -338,7 +339,19 @@ export function TelaContas({ tipo }: { tipo: TipoConta }) {
         ))}
       </div>
 
-      {baixando && (
+      {baixando?.length === 1 && (
+        <ModalBaixa
+          conta={baixando[0]!}
+          onFechar={() => setBaixando(null)}
+          onFeito={async (mensagem) => {
+            setBaixando(null);
+            selecao.limpar();
+            setAviso(mensagem);
+            await recarregar();
+          }}
+        />
+      )}
+      {baixando && baixando.length > 1 && (
         <ModalBaixaEmLote
           tipo={tipo}
           ids={baixando.map((c) => c.id)}

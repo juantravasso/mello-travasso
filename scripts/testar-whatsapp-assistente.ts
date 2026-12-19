@@ -234,7 +234,7 @@ async function main(): Promise<void> {
     assert.equal(r2.is_error, true);
     const a = await acoes(c.usuarioId);
     assert.deepEqual(a.map((x) => [x.ferramenta, x.status]).sort(), [["apagar_tudo", "negada"], ["listar_contas", "invalida"]]);
-    assert.deepEqual(f.pedidos[0].tools.map((t) => t.name), ["listar_contas", "resumo_financeiro", "detalhar_conta", "quem_me_deve", "margem_projeto", "consultar_estoque", "resumo_diario", "lancar_conta", "dar_baixa", "alterar_conta", "cancelar_conta", "criar_projeto", "encerrar_projeto", "listar_compromissos", "criar_lembrete", "avisar_antes", "cancelar_compromisso"]);
+    assert.deepEqual(f.pedidos[0].tools.map((t) => t.name), ["listar_contas", "resumo_financeiro", "detalhar_conta", "saldo_bancario", "quem_me_deve", "margem_projeto", "consultar_estoque", "resumo_diario", "lancar_conta", "dar_baixa", "alterar_conta", "cancelar_conta", "criar_projeto", "encerrar_projeto", "listar_compromissos", "criar_lembrete", "avisar_antes", "cancelar_compromisso"]);
   });
 
   await teste("7. falar com atendente: robô fica quieto; ASSISTENTE devolve; resposta do atendente no aparelho renova", async () => {
@@ -774,6 +774,20 @@ async function main(): Promise<void> {
     const f2 = falsos([{ texto: "ok" }]);
     await conversarComAssistente(msg(semEstoque.chatId, "estoque de cimento"), f2);
     assert.ok(!f2.pedidos[0].tools.some((t) => t.name === "consultar_estoque"));
+  });
+
+  await teste("30b. saldo das contas bancárias; sem o módulo Bancos a ferramenta não aparece", async () => {
+    const c = await criarConta();
+    await prisma.contaBancaria.create({ data: { empresaId: c.empresaId, nome: "Itaú", tipo: "banco", saldoInicialCentavos: 123_450, dataSaldoInicial: "2026-01-01", criadoEm: iso() } });
+    const f = falsos([{ ferramentas: [{ nome: "saldo_bancario", args: {} }] }, { texto: "ok" }]);
+    await conversarComAssistente(msg(c.chatId, "quanto tenho no banco?"), f);
+    const d = dadosDe(f.resultados()[0]);
+    assert.deepEqual(d, { contas: [{ nome: "Itaú", saldo: 1234.5 }], total: 1234.5 });
+
+    const sem = await criarConta({ papel: "membro", modulos: ["contas_pagar"] });
+    const f2 = falsos([{ texto: "ok" }]);
+    await conversarComAssistente(msg(sem.chatId, "quanto tem no banco?"), f2);
+    assert.ok(!f2.pedidos[0].tools.some((t) => t.name === "saldo_bancario"));
   });
 
   await teste("31. boleto: valor e vencimento saem do código; SIM grava com a linha; o mesmo boleto de novo e dígito errado são recusados", async () => {

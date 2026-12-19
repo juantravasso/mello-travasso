@@ -7,7 +7,7 @@ import { exigirGestaoAction, exigirGestaoEscritaAction } from "@/lib/auth/dal";
 import { ACESSO } from "@/lib/auth/modulos";
 import { deCentavos, paraCentavos } from "@/lib/centavos";
 import { configuracaoPadrao } from "@/lib/formaPagamento";
-import { montarExtrato, saldoDaConta, TIPOS_CONTA_BANCARIA, type LinhaExtrato, type TipoContaBancaria } from "@/lib/erp/bancos";
+import { montarExtrato, saldoDaConta, TIPOS_CONTA_BANCARIA, type TipoContaBancaria } from "@/lib/erp/bancos";
 import type {
   ExtratoBancario,
   MovimentoBancarioInput,
@@ -17,6 +17,7 @@ import type {
   SalvarContaBancariaInput,
   TransferenciaInput,
 } from "@/types";
+import { linhasPorConta } from "./bancosCore.server";
 import { planoDaEmpresa } from "./planoContas.server";
 import { ErroDeNegocio, executar } from "./resultado.server";
 
@@ -74,45 +75,6 @@ async function contaAtiva(empresaId: string, id: string, data: string) {
   return conta;
 }
 
-/** Tudo que se moveu nas contas da empresa (ou numa só), em centavos com sinal. */
-async function linhasPorConta(empresaId: string, contaId?: string): Promise<Map<string, LinhaExtrato[]>> {
-  const filtro = contaId ? contaId : { not: null };
-  const [baixadas, transferencias] = await Promise.all([
-    prisma.contaFinanceira.findMany({
-      where: { empresaId, status: "baixada", contaBancariaId: filtro, dataBaixa: { not: null } },
-      select: { id: true, tipo: true, movimentoAvulso: true, contaBancariaId: true, dataBaixa: true, valorCentavos: true, descricao: true, favorecidoOuCliente: true, criadoEm: true },
-    }),
-    prisma.transferenciaBancaria.findMany({
-      where: { empresaId, canceladaEm: null, ...(contaId ? { OR: [{ origemId: contaId }, { destinoId: contaId }] } : {}) },
-      include: { origem: { select: { nome: true } }, destino: { select: { nome: true } } },
-    }),
-  ]);
-  const porConta = new Map<string, LinhaExtrato[]>();
-  const somar = (conta: string, linha: LinhaExtrato) => {
-    const lista = porConta.get(conta);
-    if (lista) lista.push(linha);
-    else porConta.set(conta, [linha]);
-  };
-  for (const b of baixadas) {
-    const entra = b.tipo === "receber";
-    somar(b.contaBancariaId!, {
-      id: b.id,
-      data: b.dataBaixa!,
-      criadoEm: b.criadoEm,
-      tipo: b.movimentoAvulso ? (entra ? "entrada" : "saida") : entra ? "recebimento" : "pagamento",
-      descricao: b.descricao,
-      pessoa: b.favorecidoOuCliente,
-      centavos: Number(b.valorCentavos) * (entra ? 1 : -1),
-    });
-  }
-  for (const t of transferencias) {
-    const base = { id: t.id, data: t.data, criadoEm: t.criadoEm, tipo: "transferencia" as const, descricao: t.descricao || "Transferência" };
-    if (!contaId || t.origemId === contaId) somar(t.origemId, { ...base, pessoa: `para ${t.destino.nome}`, centavos: -Number(t.valorCentavos) });
-    if (!contaId || t.destinoId === contaId) somar(t.destinoId, { ...base, pessoa: `de ${t.origem.nome}`, centavos: Number(t.valorCentavos) });
-  }
-  return porConta;
-}
-
 export async function carregarPainelBancos(): Promise<PainelBancos> {
   const sessao = await ver();
   const empresaId = sessao.empresaId;
@@ -123,7 +85,7 @@ export async function carregarPainelBancos(): Promise<PainelBancos> {
   const inicio = contas.filter((c) => c.ativa).map((c) => c.dataSaldoInicial).sort()[0];
   const semConta = inicio
     ? await prisma.contaFinanceira.findMany({
-        where: { empresaId, status: "baixada", contaBancariaId: null, dataBaixa: { gte: inicio } },
+        where: { empresaId, status: "baixada", contaBancariaId: null, partesBaixa: { none: {} }, dataBaixa: { gte: inicio } },
         orderBy: { dataBaixa: "desc" },
         take: 100,
         select: { id: true, tipo: true, dataBaixa: true, descricao: true, favorecidoOuCliente: true, valorCentavos: true },
@@ -301,7 +263,7 @@ export async function definirContaDaBaixa(contaFinanceiraId: string, contaBancar
     validar(z.string().uuid(), contaFinanceiraId);
     validar(z.string().uuid(), contaBancariaId);
     const empresaId = sessao.empresaId;
-    const lancamento = await prisma.contaFinanceira.findFirst({ where: { id: contaFinanceiraId, empresaId, status: "baixada", contaBancariaId: null }, select: { dataBaixa: true } });
+    const lancamento = await prisma.contaFinanceira.findFirst({ where: { id: contaFinanceiraId, empresaId, status: "baixada", contaBancariaId: null, partesBaixa: { none: {} } }, select: { dataBaixa: true } });
     if (!lancamento?.dataBaixa) throw new ErroDeNegocio("Lançamento não encontrado ou já com conta.");
     const conta = await contaAtiva(empresaId, contaBancariaId, lancamento.dataBaixa);
     await prisma.contaFinanceira.updateMany({ where: { id: contaFinanceiraId, empresaId, contaBancariaId: null }, data: { contaBancariaId: conta.id, atualizadoEm: new Date().toISOString() } });

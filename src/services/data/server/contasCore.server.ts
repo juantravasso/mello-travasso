@@ -8,10 +8,12 @@ import {
   baixarContaSchema,
   baixarEmLoteSchema,
   cancelarContaSchema,
+  estornarBaixaSchema,
 } from "@/lib/validacao/contas";
 import type {
   BaixarContaInput,
   BaixarContasEmLoteInput,
+  EstornarBaixaInput,
   ResultadoAction,
   ResultadoBaixaEmLote,
   CancelarContaInput,
@@ -29,6 +31,8 @@ import { configuracaoDaForma } from "./formaPagamentoCore.server";
 import { contaPadraoDaForma } from "./contaBancariaCore.server";
 import { ErroDeNegocio, executar } from "./resultado.server";
 import { deCentavos, paraCentavos } from "@/lib/centavos";
+import { calcularBaixa } from "@/lib/erp/baixa";
+import { escalarRateios } from "@/lib/estoque/rateio";
 
 // Regra de contas a pagar e a receber, sem depender da sessão de cookie: quem chama (a Server Action do site ou o
 // assistente do WhatsApp) já conferiu o login, o plano e o somente leitura, e passa aqui QUEM é e de qual empresa.
@@ -40,7 +44,7 @@ export interface ContextoContas extends AcessoDaPessoa {
 }
 
 // Toda leitura traz o rateio: notas divididas entre projetos e Depósito precisam dele para os custos fecharem.
-const comRateios = { rateios: true, contaBancaria: { select: { nome: true } } } satisfies Prisma.ContaFinanceiraInclude;
+const comRateios = { rateios: true, contaBancaria: { select: { nome: true } }, partesBaixa: { include: { contaBancaria: { select: { nome: true } } } } } satisfies Prisma.ContaFinanceiraInclude;
 type ContaRegistro = Prisma.ContaFinanceiraGetPayload<{ include: typeof comRateios }>;
 
 function paraConta(registro: ContaRegistro): ContaFinanceira {
@@ -62,6 +66,12 @@ function paraConta(registro: ContaRegistro): ContaFinanceira {
     contaBancariaId: registro.contaBancariaId ?? undefined,
     contaBancariaNome: registro.contaBancaria?.nome,
     movimentoAvulso: registro.movimentoAvulso || undefined,
+    juros: registro.jurosCentavos ? deCentavos(registro.jurosCentavos) : undefined,
+    multa: registro.multaCentavos ? deCentavos(registro.multaCentavos) : undefined,
+    desconto: registro.descontoCentavos ? deCentavos(registro.descontoCentavos) : undefined,
+    partesBaixa: registro.partesBaixa.length
+      ? registro.partesBaixa.map((p) => ({ formaPagamento: p.formaPagamento ?? undefined, contaBancariaNome: p.contaBancaria?.nome, valor: deCentavos(p.valorCentavos) }))
+      : undefined,
     observacao: registro.observacao ?? undefined,
     comprovanteUrl: registro.comprovanteUrl,
     origemNotaFiscal: registro.origemNotaFiscal,
@@ -78,6 +88,8 @@ function paraConta(registro: ContaRegistro): ContaFinanceira {
     atualizadoEm: registro.atualizadoEm,
   };
 }
+
+const real = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 function evento(tipo: EventoHistorico["tipo"], usuario: string, detalhes?: string): EventoHistorico {
   return { id: crypto.randomUUID(), tipo, usuario, data: new Date().toISOString(), detalhes };
@@ -342,7 +354,9 @@ export async function atualizarConta(ctx: ContextoContas, id: string,
   const categoriaFinal = resto.categoria ?? existente.categoria;
   const formaFinal = resto.formaPagamento ?? existente.formaPagamento;
   const configuracao = await configuracaoDaForma(prisma, ctx.empresaId, formaFinal);
-  const baixaSozinha = deveBaixarSozinha({ categoria: categoriaFinal, formaPagamento: formaFinal, parcelada: existente.parcelaNumero !== null || Boolean(parcela) }, configuracao);
+  // Depois de um estorno ou de uma baixa parcial, quem diz que foi pago é a pessoa: editar não baixa sozinho.
+  const jaMexida = historicoAtual.some((e) => e.tipo === "estorno" || e.tipo === "baixa_parcial");
+  const baixaSozinha = !jaMexida && deveBaixarSozinha({ categoria: categoriaFinal, formaPagamento: formaFinal, parcelada: existente.parcelaNumero !== null || Boolean(parcela) }, configuracao);
   const agoraIso = new Date().toISOString();
   const banco = baixaSozinha ? await contaPadraoDaForma(prisma, ctx.empresaId, formaFinal) : null;
   const resultado = await prisma.contaFinanceira.updateMany({
@@ -368,38 +382,161 @@ async function contaBancariaDaEmpresa(empresaId: string, id: string): Promise<{ 
   return conta;
 }
 
+/**
+ * Baixa de uma conta: total ou parcial, com juros, multa e desconto, numa ou em várias formas. Depois dela o valor do
+ * lançamento é o que de fato saiu ou entrou. Na parcial, a parte paga vira um lançamento próprio e o original segue em
+ * aberto com o resto (o rateio entre projetos é dividido na mesma proporção).
+ */
 export async function baixarConta(ctx: ContextoContas, input: BaixarContaInput): Promise<ContaFinanceira> {
   const parsed = baixarContaSchema.safeParse(input);
   if (!parsed.success) throw new Error("Dados inválidos.");
+  const d = parsed.data;
 
-  const existente = await prisma.contaFinanceira.findFirst({
-    where: { id: parsed.data.contaId, empresaId: ctx.empresaId },
-  });
+  const existente = await prisma.contaFinanceira.findFirst({ where: { id: d.contaId, empresaId: ctx.empresaId }, include: comRateios });
   if (!existente) throw new Error("Conta não encontrada.");
   exigirTipo(ctx, existente.tipo, ESCRITA);
-
   if (existente.status !== "em_aberto") throw new Error("Só é possível dar baixa em lançamentos em aberto.");
-  const banco = parsed.data.contaBancariaId
-    ? await contaBancariaDaEmpresa(ctx.empresaId, parsed.data.contaBancariaId)
-    : await contaPadraoDaForma(prisma, ctx.empresaId, existente.formaPagamento);
 
-  const historicoAtual = (existente.historico as unknown as EventoHistorico[]) ?? [];
-  const resultado = await prisma.contaFinanceira.updateMany({
-    where: { id: parsed.data.contaId, empresaId: ctx.empresaId, status: "em_aberto" },
-    data: {
-      status: "baixada",
-      dataBaixa: parsed.data.dataBaixa,
-      contaBancariaId: banco?.id ?? null,
-      historico: [...historicoAtual, evento("baixa", ctx.nome, banco ? `Conta: ${banco.nome}` : undefined)] as unknown as Prisma.InputJsonValue,
-      atualizadoEm: new Date().toISOString(),
-    },
-  });
-  if (resultado.count === 0) throw new Error("Conta não encontrada.");
+  const centavos = (v: number | undefined) => (v ? Number(paraCentavos(v)) : 0);
+  const aberto = Number(existente.valorCentavos);
+  const principal = d.valor === undefined ? aberto : centavos(d.valor);
+  const partes = d.partes && d.partes.length > 1 ? d.partes : [];
+  const conta = calcularBaixa({ aberto, principal, juros: centavos(d.juros), multa: centavos(d.multa), desconto: centavos(d.desconto), partes: partes.map((p) => centavos(p.valor)) });
+  if (!conta.ok) throw new ErroDeNegocio(conta.erro);
 
-  const registro = await prisma.contaFinanceira.findFirstOrThrow({
-    where: { id: parsed.data.contaId, empresaId: ctx.empresaId },
-    include: comRateios,
+  const contaDe = async (id: string | undefined, forma: string | null | undefined) =>
+    id ? contaBancariaDaEmpresa(ctx.empresaId, id) : contaPadraoDaForma(prisma, ctx.empresaId, forma);
+  const unica = d.partes?.length === 1 ? d.partes[0] : undefined;
+  const forma = unica?.formaPagamento ?? d.formaPagamento ?? existente.formaPagamento;
+  const banco = partes.length ? null : await contaDe(unica?.contaBancariaId ?? d.contaBancariaId, forma);
+  const linhasDasPartes: { formaPagamento: string | null; contaBancariaId: string | null; valorCentavos: number }[] = [];
+  for (const p of partes) {
+    const contaDaParte = await contaDe(p.contaBancariaId, p.formaPagamento ?? forma);
+    linhasDasPartes.push({ formaPagamento: p.formaPagamento ?? forma ?? null, contaBancariaId: contaDaParte?.id ?? null, valorCentavos: paraCentavos(p.valor) });
+  }
+
+  const agora = new Date().toISOString();
+  const historico = (existente.historico as unknown as EventoHistorico[]) ?? [];
+  const extras = [
+    d.juros ? `juros ${real(d.juros)}` : "",
+    d.multa ? `multa ${real(d.multa)}` : "",
+    d.desconto ? `desconto ${real(d.desconto)}` : "",
+    partes.length ? `dividida em ${partes.length} formas` : banco ? `conta ${banco.nome}` : "",
+  ].filter(Boolean);
+  const detalhes = [conta.restante > 0 ? `${real(conta.total / 100)} de ${real(aberto / 100)}` : "", ...extras].filter(Boolean).join(" · ") || undefined;
+  const baixa = {
+    status: "baixada" as const,
+    dataBaixa: d.dataBaixa,
+    formaPagamento: forma ?? null,
+    contaBancariaId: banco?.id ?? null,
+    valorCentavos: BigInt(conta.total),
+    jurosCentavos: BigInt(centavos(d.juros)),
+    multaCentavos: BigInt(centavos(d.multa)),
+    descontoCentavos: BigInt(centavos(d.desconto)),
+    atualizadoEm: agora,
+  };
+  const rateios = existente.rateios.map((r) => ({ obraId: r.obraId, valor: deCentavos(r.valorCentavos) }));
+  const rateiosDe = (contaId: string, total: number) => escalarRateios(rateios, total / 100).map((r) => ({ contaFinanceiraId: contaId, obraId: r.obraId, valorCentavos: paraCentavos(r.valor) }));
+
+  await prisma.$transaction(async (tx) => {
+    // O valor entra no filtro: se outra pessoa baixou parte nesse meio tempo, esta baixa não vale.
+    const trava = { id: existente.id, empresaId: ctx.empresaId, status: "em_aberto" as const, valorCentavos: existente.valorCentavos };
+    let baixadaId = existente.id;
+
+    if (conta.restante === 0) {
+      const r = await tx.contaFinanceira.updateMany({
+        where: trava,
+        data: { ...baixa, historico: [...historico, evento("baixa", ctx.nome, detalhes)] as unknown as Prisma.InputJsonValue },
+      });
+      if (r.count === 0) throw new ErroDeNegocio("Essa conta mudou enquanto você preenchia. Abra de novo.");
+      if (rateios.length && conta.total !== aberto) {
+        await tx.rateioConta.deleteMany({ where: { contaFinanceiraId: existente.id } });
+        await tx.rateioConta.createMany({ data: rateiosDe(existente.id, conta.total) });
+      }
+    } else {
+      const r = await tx.contaFinanceira.updateMany({
+        where: trava,
+        data: {
+          valorCentavos: BigInt(conta.restante),
+          ...(d.novoVencimento ? { dataVencimento: d.novoVencimento } : {}),
+          historico: [...historico, evento("baixa_parcial", ctx.nome, detalhes)] as unknown as Prisma.InputJsonValue,
+          atualizadoEm: agora,
+        },
+      });
+      if (r.count === 0) throw new ErroDeNegocio("Essa conta mudou enquanto você preenchia. Abra de novo.");
+      // As relações ficam de fora da cópia: o rateio e as partes são gravados à parte.
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { id, rateios: _rateios, partesBaixa: _partes, contaBancaria: _banco, ...copia } = existente;
+      const paga = await tx.contaFinanceira.create({
+        data: {
+          ...copia,
+          ...baixa,
+          origemParcialId: id,
+          criadoEm: agora,
+          historico: [evento("baixa", ctx.nome, `Parte paga da conta${detalhes ? ` · ${detalhes}` : ""}`)] as unknown as Prisma.InputJsonValue,
+        },
+      });
+      baixadaId = paga.id;
+      if (rateios.length) {
+        // O resto fica com a diferença exata, para a soma dos dois não perder centavo.
+        const doPrincipal = escalarRateios(rateios, principal / 100);
+        await tx.rateioConta.deleteMany({ where: { contaFinanceiraId: id } });
+        await tx.rateioConta.createMany({
+          data: rateios.map((original, i) => ({ contaFinanceiraId: id, obraId: original.obraId, valorCentavos: paraCentavos(original.valor) - paraCentavos(doPrincipal[i]!.valor) })),
+        });
+        await tx.rateioConta.createMany({ data: rateiosDe(paga.id, conta.total) });
+      }
+    }
+    if (linhasDasPartes.length) {
+      await tx.parteBaixa.createMany({ data: linhasDasPartes.map((p) => ({ ...p, empresaId: ctx.empresaId, contaId: baixadaId })) });
+    }
   });
+
+  const registro = await prisma.contaFinanceira.findFirstOrThrow({ where: { id: existente.id, empresaId: ctx.empresaId }, include: comRateios });
+  return paraConta(registro);
+}
+
+/** Desfaz uma baixa: a conta volta a ficar em aberto pelo principal e o dinheiro sai dos saldos. */
+export async function estornarBaixa(ctx: ContextoContas, input: EstornarBaixaInput): Promise<ContaFinanceira> {
+  const parsed = estornarBaixaSchema.safeParse(input);
+  if (!parsed.success) throw new ErroDeNegocio(parsed.error.issues[0]?.message ?? "Dados inválidos.");
+
+  const existente = await prisma.contaFinanceira.findFirst({ where: { id: parsed.data.contaId, empresaId: ctx.empresaId }, include: comRateios });
+  if (!existente) throw new ErroDeNegocio("Conta não encontrada.");
+  exigirTipo(ctx, existente.tipo, ESCRITA);
+  if (existente.status !== "baixada") throw new ErroDeNegocio("Só dá para estornar o que está baixado.");
+  if (existente.movimentoAvulso) throw new ErroDeNegocio("Este lançamento foi feito direto no banco: estorne pela tela Bancos.");
+
+  const principal = existente.valorCentavos - existente.jurosCentavos - existente.multaCentavos + existente.descontoCentavos;
+  const agora = new Date().toISOString();
+  const historico = (existente.historico as unknown as EventoHistorico[]) ?? [];
+  const desfeito = `${real(deCentavos(existente.valorCentavos))} de ${existente.dataBaixa?.split("-").reverse().join("/")} · ${parsed.data.motivo}`;
+
+  await prisma.$transaction(async (tx) => {
+    const r = await tx.contaFinanceira.updateMany({
+      where: { id: existente.id, empresaId: ctx.empresaId, status: "baixada" },
+      data: {
+        status: "em_aberto",
+        dataBaixa: null,
+        contaBancariaId: null,
+        valorCentavos: principal,
+        jurosCentavos: 0,
+        multaCentavos: 0,
+        descontoCentavos: 0,
+        historico: [...historico, evento("estorno", ctx.nome, desfeito)] as unknown as Prisma.InputJsonValue,
+        atualizadoEm: agora,
+      },
+    });
+    if (r.count === 0) throw new ErroDeNegocio("Essa baixa já foi estornada.");
+    await tx.parteBaixa.deleteMany({ where: { contaId: existente.id, empresaId: ctx.empresaId } });
+    if (existente.rateios.length && principal !== existente.valorCentavos) {
+      const novos = escalarRateios(existente.rateios.map((x) => ({ obraId: x.obraId, valor: deCentavos(x.valorCentavos) })), deCentavos(principal));
+      await tx.rateioConta.deleteMany({ where: { contaFinanceiraId: existente.id } });
+      await tx.rateioConta.createMany({ data: novos.map((x) => ({ contaFinanceiraId: existente.id, obraId: x.obraId, valorCentavos: paraCentavos(x.valor) })) });
+    }
+  });
+
+  const registro = await prisma.contaFinanceira.findFirstOrThrow({ where: { id: existente.id, empresaId: ctx.empresaId }, include: comRateios });
   return paraConta(registro);
 }
 
@@ -464,6 +601,9 @@ export async function cancelarConta(ctx: ContextoContas, input: CancelarContaInp
   exigirTipo(ctx, existente.tipo, ESCRITA);
   if (existente.status !== "em_aberto") {
     throw new Error("Só é possível cancelar lançamentos em aberto.");
+  }
+  if (await prisma.contaFinanceira.count({ where: { empresaId: ctx.empresaId, origemParcialId: existente.id, status: "baixada" } })) {
+    throw new Error("Esta conta tem uma parte já paga. Estorne a parte paga antes de cancelar.");
   }
 
   const historicoAtual = (existente.historico as unknown as EventoHistorico[]) ?? [];

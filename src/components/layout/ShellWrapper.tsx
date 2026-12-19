@@ -60,7 +60,7 @@ export function ShellWrapper({
               <FaixaChamadaConfiguracao />
               <TourInicial />
               <Topbar nomeUsuario={nomeUsuario} />
-              <main className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 pb-24 pt-4 md:px-8 md:pb-10 md:pt-6">
+              <main className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 pb-24 pt-4 has-[[data-tela-larga]]:max-w-[110rem] md:px-8 md:pb-10 md:pt-6">
                 {children}
               </main>
               <BottomNav temGestao={temGestao} admin={admin} />

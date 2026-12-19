@@ -25,6 +25,7 @@ import type {
 import { registrarCaptura } from "./capturaCore.server";
 import { reverterEstoqueDaConta } from "./estoqueCore.server";
 import { ErroDeNegocio } from "./resultado.server";
+import { deCentavos, paraCentavos } from "@/lib/centavos";
 
 // Compras: cabeçalho + itens que nascem rascunho (da foto ou digitados), têm os itens identificados com o catálogo e só
 // "Efetivar" gera as contas a pagar e a entrada no estoque (reaproveitando a gravação da captura, na mesma transação).
@@ -158,12 +159,12 @@ export async function salvarCompra(ctx: ContextoCompra, entrada: unknown, id?: s
     obraId: dados.obraId,
     categoria: dados.categoria ?? null,
     formaPagamento: dados.formaPagamento ?? null,
-    frete: dados.frete,
-    seguro: dados.seguro,
-    outrasDespesas: dados.outrasDespesas,
-    descontoTotal: totais.descontoTotal,
-    valorProdutos: totais.valorProdutos,
-    valorTotal: totais.valorTotal,
+    freteCentavos: paraCentavos(dados.frete),
+    seguroCentavos: paraCentavos(dados.seguro),
+    outrasDespesasCentavos: paraCentavos(dados.outrasDespesas),
+    descontoTotalCentavos: paraCentavos(totais.descontoTotal),
+    valorProdutosCentavos: paraCentavos(totais.valorProdutos),
+    valorTotalCentavos: paraCentavos(totais.valorTotal),
     parcelas: (dados.parcelas ?? []) as unknown as Prisma.InputJsonValue,
     observacao: dados.observacao ?? null,
     comprovanteUrl: dados.comprovanteUrl,
@@ -181,8 +182,8 @@ export async function salvarCompra(ctx: ContextoCompra, entrada: unknown, id?: s
       unidade: i.unidade || null,
       quantidade: i.quantidade,
       valorUnitario: i.valorUnitario,
-      desconto: i.desconto,
-      valorTotal: i.valorTotal,
+      descontoCentavos: paraCentavos(i.desconto),
+      valorTotalCentavos: paraCentavos(i.valorTotal),
       obraId: i.obraId,
       produtoId: i.produtoId ?? null,
     }));
@@ -225,13 +226,28 @@ export async function salvarCompra(ctx: ContextoCompra, entrada: unknown, id?: s
   throw new ErroDeNegocio("Não foi possível numerar a compra. Tente de novo.");
 }
 
+/** A compra como o resto do código a usa: dinheiro em reais. */
+function emReais(c: Prisma.CompraGetPayload<{ include: { itens: true } }>) {
+  return {
+    ...c,
+    frete: deCentavos(c.freteCentavos),
+    seguro: deCentavos(c.seguroCentavos),
+    outrasDespesas: deCentavos(c.outrasDespesasCentavos),
+    descontoTotal: deCentavos(c.descontoTotalCentavos),
+    valorProdutos: deCentavos(c.valorProdutosCentavos),
+    valorTotal: deCentavos(c.valorTotalCentavos),
+    itens: c.itens.map((i) => ({ ...i, desconto: deCentavos(i.descontoCentavos), valorTotal: deCentavos(i.valorTotalCentavos) })),
+  };
+}
+
 export async function obterCompra(ctx: ContextoCompra, id: string): Promise<CompraDetalhe | null> {
   if (!idCompraSchema.safeParse(id).success) return null;
-  const c = await prisma.compra.findFirst({
+  const linha = await prisma.compra.findFirst({
     where: { id, empresaId: ctx.empresaId },
     include: { itens: { orderBy: { ordem: "asc" } } },
   });
-  if (!c) return null;
+  if (!linha) return null;
+  const c = emReais(linha);
   return {
     id: c.id,
     numero: c.numero,
@@ -295,7 +311,7 @@ export async function listarCompras(ctx: ContextoCompra, filtros: unknown): Prom
       dataEmissao: true,
       numeroNf: true,
       fornecedorNome: true,
-      valorTotal: true,
+      valorTotalCentavos: true,
       parcelas: true,
       contaFinanceiraId: true,
       itens: { select: { produtoId: true } },
@@ -311,7 +327,7 @@ export async function listarCompras(ctx: ContextoCompra, filtros: unknown): Prom
   const contas = idsPrincipais.length
     ? await prisma.contaFinanceira.findMany({
         where: { empresaId: ctx.empresaId, OR: [{ id: { in: idsPrincipais } }, ...(idsParcelamento.length ? [{ parcelamentoId: { in: idsParcelamento } }] : [])] },
-        select: { id: true, parcelamentoId: true, valor: true, status: true },
+        select: { id: true, parcelamentoId: true, valorCentavos: true, status: true },
       })
     : [];
   const parcelamentoDaPrincipal = new Map(principais.map((p) => [p.id, p.parcelamentoId]));
@@ -326,8 +342,8 @@ export async function listarCompras(ctx: ContextoCompra, filtros: unknown): Prom
         if (c.id !== l.contaFinanceiraId && !(parcelamento && c.parcelamentoId === parcelamento)) continue;
         if (c.status === "cancelada") continue;
         quantas++;
-        if (c.status === "baixada") pagos += c.valor;
-        else abertos += c.valor;
+        if (c.status === "baixada") pagos += deCentavos(c.valorCentavos);
+        else abertos += deCentavos(c.valorCentavos);
       }
     }
     return {
@@ -339,7 +355,7 @@ export async function listarCompras(ctx: ContextoCompra, filtros: unknown): Prom
       dataEmissao: l.dataEmissao ?? undefined,
       numeroNf: l.numeroNf ?? undefined,
       fornecedorNome: l.fornecedorNome,
-      valorTotal: l.valorTotal,
+      valorTotal: deCentavos(l.valorTotalCentavos),
       quantidadeItens: l.itens.length,
       itensSemProduto: l.itens.filter((i) => !i.produtoId).length,
       parcelas: quantas || lerParcelas(l.parcelas).length || 1,
@@ -390,11 +406,12 @@ export async function sugerirIdentificacao(ctx: ContextoCompra, entrada: unknown
 
 export async function efetivarCompra(ctx: ContextoCompra, id: string): Promise<ResultadoEfetivacao> {
   if (!idCompraSchema.safeParse(id).success) throw new ErroDeNegocio("Compra não encontrada.");
-  const compra = await prisma.compra.findFirst({
+  const linha = await prisma.compra.findFirst({
     where: { id, empresaId: ctx.empresaId },
     include: { itens: { orderBy: { ordem: "asc" } } },
   });
-  if (!compra) throw new ErroDeNegocio("Compra não encontrada.");
+  if (!linha) throw new ErroDeNegocio("Compra não encontrada.");
+  const compra = emReais(linha);
   if (compra.status !== "rascunho") throw new ErroDeNegocio("Esta compra já foi efetivada ou cancelada.");
   if (compra.itens.length === 0) throw new ErroDeNegocio("Adicione ao menos um item.");
 

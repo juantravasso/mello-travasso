@@ -29,6 +29,7 @@ import { registrarCaptura } from "./capturaCore.server";
 import { baixarConta, criarConta } from "./contasCore.server";
 import { registrarEvento } from "./eventosCore.server";
 import { autorizarChat, type AutorWhatsapp } from "./whatsappAutor.server";
+import { deCentavos, paraCentavos } from "@/lib/centavos";
 
 // Comprovante (Pix, transferência) pelo WhatsApp: guarda o que a IA leu numa pendência, pergunta do que se trata e, com
 // mais de um projeto, para qual projeto vai; então lança a conta a pagar pela MESMA gravação da captura do site
@@ -64,13 +65,13 @@ export async function iniciarComprovante(autor: AutorWhatsapp, dados: DadosCompr
 async function buscarCandidatasDeBaixa(autor: AutorWhatsapp, dados: DadosComprovante): Promise<ContaCandidata[]> {
   if (!temAlgumModulo(autor.pessoa, ACESSO.contasPagarEscrever)) return [];
   const registros = await prisma.contaFinanceira.findMany({
-    where: { empresaId: autor.empresaId, tipo: "pagar", status: "em_aberto", valor: { gte: dados.valor - 0.005, lte: dados.valor + 0.005 } },
-    select: { id: true, favorecidoOuCliente: true, descricao: true, valor: true, dataVencimento: true },
+    where: { empresaId: autor.empresaId, tipo: "pagar", status: "em_aberto", valorCentavos: paraCentavos(dados.valor) },
+    select: { id: true, favorecidoOuCliente: true, descricao: true, valorCentavos: true, dataVencimento: true },
     orderBy: { dataVencimento: "asc" },
     take: 30,
   });
   return candidatasDeBaixa(
-    registros.map((r) => ({ id: r.id, favorecido: r.favorecidoOuCliente, descricao: r.descricao, valor: r.valor, vencimento: r.dataVencimento })),
+    registros.map((r) => ({ id: r.id, favorecido: r.favorecidoOuCliente, descricao: r.descricao, valor: deCentavos(r.valorCentavos), vencimento: r.dataVencimento })),
     dados,
   );
 }

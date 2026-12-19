@@ -7,6 +7,7 @@ import { processarFotoRecebida, type DependenciasFoto } from "../src/services/da
 import { criarConta as criarContaFinanceira } from "../src/services/data/server/contasCore.server";
 import { responderPendencia } from "../src/services/data/server/whatsappComprovanteCore.server";
 import { gerarCodigoDeVinculo, tratarMensagemRecebida } from "../src/services/data/server/whatsappCore.server";
+import { deCentavos } from "../src/lib/centavos";
 
 // Teste de integração da foto da nota pelo WhatsApp contra o banco, com WhatsApp e IA FALSOS (nada sai para fora).
 // Cria empresas, usuários e produtos descartáveis (marcador aleatório) e apaga SÓ o que criou.
@@ -129,7 +130,7 @@ async function main(): Promise<void> {
     assert.equal(compra.obra.ehDeposito, true, "destino padrão é o Depósito");
     assert.equal(compra.fornecedorNome, "Casa do Construtor");
     assert.equal(compra.itens.length, 2);
-    assert.equal(compra.valorTotal, 689);
+    assert.equal(deCentavos(compra.valorTotalCentavos!), 689);
     assert.ok(compra.comprovanteUrl.startsWith("data:image/jpeg;base64,"), "a foto fica guardada como comprovante");
     assert.equal(await prisma.contaFinanceira.count({ where: { empresaId: c.empresaId } }), 0, "nenhuma conta a pagar antes de efetivar");
     assert.equal(f.enviadas[0], "Recebi a foto. Lendo a nota…");
@@ -240,7 +241,7 @@ async function main(): Promise<void> {
     const contas = await prisma.contaFinanceira.findMany({ where: { empresaId: c.empresaId } });
     assert.equal(contas.length, 1);
     assert.equal(contas[0].obraId, projeto);
-    assert.equal(contas[0].valor, 350);
+    assert.equal(deCentavos(contas[0].valorCentavos!), 350);
     assert.equal(contas[0].categoria, "custo_funcionario");
     assert.equal(contas[0].formaPagamento, "pix");
     assert.equal(contas[0].favorecidoOuCliente, "José da Silva");
@@ -290,7 +291,7 @@ async function main(): Promise<void> {
     const contas = await prisma.contaFinanceira.findMany({ where: { empresaId: c.empresaId } });
     assert.equal(contas.length, 1);
     assert.equal(contas[0].obraId, null);
-    assert.equal(contas[0].valor, 350);
+    assert.equal(deCentavos(contas[0].valorCentavos!), 350);
     assert.ok(contas[0].comprovanteUrl.startsWith("data:image/jpeg;base64,"));
     assert.match(f.enviadas.at(-1)!, /sem projeto \(despesa geral\)/);
   });

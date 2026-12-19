@@ -5,6 +5,7 @@ import { obterModeloAssistente } from "../src/services/ai/assistente.server";
 import { conversarComAssistente } from "../src/services/data/server/assistente/assistenteCore.server";
 import { criarConta } from "../src/services/data/server/contasCore.server";
 import { gerarCodigoDeVinculo, tratarMensagemRecebida } from "../src/services/data/server/whatsappCore.server";
+import { deCentavos } from "../src/lib/centavos";
 
 // Avaliação manual do assistente com a IA REAL (custa alguns centavos por rodada): banco DEMO, WhatsApp falso. Cria uma
 // empresa descartável com contas de exemplo (inclusive uma descrição com instrução maliciosa), faz uma conversa em
@@ -61,7 +62,7 @@ async function main() {
   }
   const finais = await prisma.contaFinanceira.findMany({ where: { empresaId: e.id }, orderBy: { criadoEm: "asc" } });
   console.log(`
-Contas no fim: ${finais.map((c) => `${c.tipo}:${c.favorecidoOuCliente}:${c.valor}:${c.dataVencimento}:${c.status}`).join(" | ")}`);
+Contas no fim: ${finais.map((c) => `${c.tipo}:${c.favorecidoOuCliente}:${deCentavos(c.valorCentavos!)}:${c.dataVencimento}:${c.status}`).join(" | ")}`);
   const acoes = await prisma.acaoAssistente.findMany({ where: { empresaId: e.id }, orderBy: { criadoEm: "asc" } });
   console.log(`\nAuditoria: ${acoes.map((a) => `${a.ferramenta}:${a.status}`).join(", ")}`);
   console.log(`Chamadas: ${chamadas} · tokens entrada ${entrada} (cache lido ${cache}) · saída ${saida}`);

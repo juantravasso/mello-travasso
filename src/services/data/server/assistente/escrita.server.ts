@@ -8,6 +8,7 @@ import { urlDoSite } from "@/lib/rede/site";
 import type { ContaFinanceira, TipoConta } from "@/types";
 import * as contas from "../contasCore.server";
 import { citar, contaPelaRef, data, ferramenta, PedidoIncompleto, real, type ContextoFerramenta, type Ferramenta } from "./ferramentas.server";
+import { paraCentavos } from "@/lib/centavos";
 
 // Ferramentas de ESCRITA do assistente. Nenhuma grava ao ser chamada pela IA: `executar` valida tudo (acesso, projeto,
 // conta em aberto, duplicidade) e devolve uma proposta com o texto que a pessoa confirma com SIM. Só a confirmação,
@@ -158,7 +159,7 @@ const lancarConta = ferramenta({
     // Duplicidade: mesmo tipo, valor e vencimento ainda valendo, e nome parecido (favorecido ou descrição). Não bloqueia
     // (pode ser legítimo), mas avisa no resumo.
     const mesmasDatas = await prisma.contaFinanceira.findMany({
-      where: { empresaId: ctx.contas.empresaId, tipo: a.tipo, valor: Math.round(valor * 100) / 100, dataVencimento: vencimento, status: { not: "cancelada" } },
+      where: { empresaId: ctx.contas.empresaId, tipo: a.tipo, valorCentavos: paraCentavos(valor), dataVencimento: vencimento, status: { not: "cancelada" } },
       select: { favorecidoOuCliente: true, descricao: true },
       take: 20,
     });

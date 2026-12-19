@@ -6,6 +6,7 @@ import { adicionarDias, dataLocal, instanteLocal, periodoDoCompromisso } from ".
 import { gerarSlug, normalizarBusca } from "../../src/lib/rede/texto";
 import { lerConfigDemo } from "./guarda.mjs";
 import { comprovanteSvg } from "./recibo";
+import { paraCentavos, paraCentavosOpcional } from "../../src/lib/centavos";
 
 // Dados FICTÍCIOS de ponta a ponta para gravar vídeos de divulgação: uma construtora com projetos, contas, estoque,
 // equipe, calendário e uma rede de parceiros com avaliações. Tudo inventado (nomes, CNPJs, valores, comentários).
@@ -130,7 +131,7 @@ async function main(prisma: Prisma.TransactionClient): Promise<{ credenciais: st
   ] as const;
   for (const o of obras) {
     await prisma.obra.create({
-      data: { id: o.id, empresaId, nome: o.nome, cliente: o.cliente, endereco: o.endereco, status: o.status, dataInicio: dia(o.inicio), dataFim: o.fim === null ? null : dia(o.fim), orcamentoPrevisto: o.orcamento, observacoes: o.obs, criadoEm: ts(o.inicio), atualizadoEm: agora },
+      data: { id: o.id, empresaId, nome: o.nome, cliente: o.cliente, endereco: o.endereco, status: o.status, dataInicio: dia(o.inicio), dataFim: o.fim === null ? null : dia(o.fim), orcamentoPrevistoCentavos: paraCentavosOpcional(o.orcamento), observacoes: o.obs, criadoEm: ts(o.inicio), atualizadoEm: agora },
     });
   }
   await prisma.obra.create({
@@ -166,7 +167,7 @@ async function main(prisma: Prisma.TransactionClient): Promise<{ credenciais: st
   ] as const;
   for (const [i, f] of funcionarios.entries()) {
     await prisma.funcionario.create({
-      data: { empresaId, nome: f.nome, cargo: f.cargo, telefone: `2199999${String(1000 + i)}`, email: `${gerarSlug(f.nome)}@horizonte-demo.test`, dataAdmissao: dia(f.adm), obraId: f.obra, salario: f.salario, criadoEm: ts(f.adm), atualizadoEm: agora },
+      data: { empresaId, nome: f.nome, cargo: f.cargo, telefone: `2199999${String(1000 + i)}`, email: `${gerarSlug(f.nome)}@horizonte-demo.test`, dataAdmissao: dia(f.adm), obraId: f.obra, salarioCentavos: paraCentavosOpcional(f.salario), criadoEm: ts(f.adm), atualizadoEm: agora },
     });
   }
 
@@ -292,7 +293,7 @@ async function main(prisma: Prisma.TransactionClient): Promise<{ credenciais: st
         empresaId,
         tipo: c.tipo,
         obraId: obraPorChave(c.obra),
-        valor,
+        valorCentavos: paraCentavos(valor),
         dataLancamento: dia(lanc),
         dataVencimento: dia(c.venc),
         dataBaixa: baixa === null ? null : dia(baixa),
@@ -320,13 +321,13 @@ async function main(prisma: Prisma.TransactionClient): Promise<{ credenciais: st
     if (rateada) {
       const porObra = new Map<string, number>();
       for (const it of itens) porObra.set(it.obra, arred((porObra.get(it.obra) ?? 0) + it.qtd * it.unit));
-      for (const [obra, v] of porObra) await prisma.rateioConta.create({ data: { contaFinanceiraId: idConta, obraId: obraPorChave(obra), valor: v } });
+      for (const [obra, v] of porObra) await prisma.rateioConta.create({ data: { contaFinanceiraId: idConta, obraId: obraPorChave(obra), valorCentavos: paraCentavos(v) } });
     }
     for (const it of itens) {
       const idItem = randomUUID();
       const p = produtoPorChave.get(it.prod)!;
       await prisma.itemProduto.create({
-        data: { id: idItem, empresaId, contaFinanceiraId: idConta, obraId: obraPorChave(it.obra), produtoId: P[it.prod]!, descricao: p.nome, quantidade: it.qtd, unidade: p.un, valorUnitario: it.unit, valorTotal: arred(it.qtd * it.unit), dataCompra: dia(lanc), fornecedor: emissor, criadoEm: ts(lanc, "09:20") },
+        data: { id: idItem, empresaId, contaFinanceiraId: idConta, obraId: obraPorChave(it.obra), produtoId: P[it.prod]!, descricao: p.nome, quantidade: it.qtd, unidade: p.un, valorUnitario: it.unit, valorTotalCentavos: paraCentavos(arred(it.qtd * it.unit)), dataCompra: dia(lanc), fornecedor: emissor, criadoEm: ts(lanc, "09:20") },
       });
       movimentos.push({ id: randomUUID(), produto: it.prod, obra: it.obra, tipo: "entrada", qtd: it.qtd, unit: it.unit, origem: "item_produto", itemId: idItem, quem: pessoa, quando: ts(lanc, "09:20") });
       const e = entradasPorProduto.get(it.prod) ?? { qtd: 0, total: 0 };

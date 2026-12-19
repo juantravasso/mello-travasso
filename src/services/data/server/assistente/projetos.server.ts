@@ -10,6 +10,7 @@ import type { Obra } from "@/types";
 import * as contas from "../contasCore.server";
 import { custosTransferidosPorProjeto, historicoDeTransferencias } from "../depositoCore.server";
 import { ferramenta, PedidoIncompleto, real, type ContextoFerramenta, type Ferramenta } from "./ferramentas.server";
+import { deCentavos, deCentavosOpcional, paraCentavosOpcional } from "@/lib/centavos";
 
 // Criar e encerrar projetos pelo assistente. As duas são de ESCRITA: o sistema monta o resumo, a pessoa responde SIM.
 
@@ -53,7 +54,7 @@ const criarProjeto = ferramenta({
     const d = dadosNovoProjeto.parse(bruto);
     const agora = new Date().toISOString();
     const obra = await prisma.obra.create({
-      data: { empresaId: ctx.contas.empresaId, nome: d.nome, cliente: d.cliente, status: "em_andamento", dataInicio: ctx.hoje, orcamentoPrevisto: d.orcamento, criadoEm: agora, atualizadoEm: agora },
+      data: { empresaId: ctx.contas.empresaId, nome: d.nome, cliente: d.cliente, status: "em_andamento", dataInicio: ctx.hoje, orcamentoPrevistoCentavos: paraCentavosOpcional(d.orcamento), criadoEm: agora, atualizadoEm: agora },
       select: { id: true },
     });
     return { texto: `Pronto! Projeto *${d.nome}* cadastrado. Já pode lançar gastos e receitas nele.`, registroId: obra.id };
@@ -66,7 +67,7 @@ async function resumoDoEncerramento(ctx: ContextoFerramenta, obraId: string): Pr
   const lista = (await contas.listarContas(ctx.contas, { obraId, limite: 500 })).filter((c) => contaTocaDestino(c, obraId));
   const veMateriais = temAlgumModulo(ctx.contas, ACESSO.transferenciasLer);
   const materiais = veMateriais ? ((await custosTransferidosPorProjeto(empresaId))[obraId] ?? 0) : 0;
-  const r = calcularResumoFinanceiro({ id: obra.id, orcamentoPrevisto: obra.orcamentoPrevisto ?? undefined } as Obra, lista, materiais);
+  const r = calcularResumoFinanceiro({ id: obra.id, orcamentoPrevisto: deCentavosOpcional(obra.orcamentoPrevistoCentavos) } as Obra, lista, materiais);
   const m = margemDoProjeto(r);
 
   const porCategoria = new Map<string, number>();
@@ -89,7 +90,7 @@ async function resumoDoEncerramento(ctx: ContextoFerramenta, obraId: string): Pr
     cliente: obra.cliente,
     dataInicio: obra.dataInicio,
     dataFim: obra.dataFim ?? ctx.hoje,
-    orcamento: obra.orcamentoPrevisto,
+    orcamento: deCentavosOpcional(obra.orcamentoPrevistoCentavos) ?? null,
     recebido: arred(r.totalRecebido),
     aReceber: arred(r.totalAReceber),
     pago: arred(r.totalPago),
@@ -129,8 +130,8 @@ const encerrarProjeto = ferramenta({
     const achados = exatos.length > 0 ? exatos : ativos.filter((o) => semAcento(o.nome).includes(n) || semAcento(o.cliente).includes(n));
     if (achados.length !== 1) throw new PedidoIncompleto(`${achados.length === 0 ? "Nenhum projeto em andamento" : "Mais de um projeto"} com "${a.projeto}". Pergunte qual: ${opcoes(achados.length ? achados : ativos)}.`);
     const obra = achados[0];
-    const abertas = await prisma.contaFinanceira.groupBy({ by: ["tipo"], where: { empresaId: ctx.contas.empresaId, obraId: obra.id, status: "em_aberto" }, _count: { _all: true }, _sum: { valor: true } });
-    const pendencias = abertas.map((g) => `• ${g._count._all} conta(s) a ${g.tipo} em aberto (${real(g._sum.valor ?? 0)})`);
+    const abertas = await prisma.contaFinanceira.groupBy({ by: ["tipo"], where: { empresaId: ctx.contas.empresaId, obraId: obra.id, status: "em_aberto" }, _count: { _all: true }, _sum: { valorCentavos: true } });
+    const pendencias = abertas.map((g) => `• ${g._count._all} conta(s) a ${g.tipo} em aberto (${real(deCentavos(g._sum.valorCentavos ?? 0))})`);
     const linhas = [
       `Vou encerrar o projeto *${obra.nome}* (${obra.cliente}).`,
       ...(pendencias.length > 0 ? ["", "Atenção, ainda há:", ...pendencias, "Encerrar não paga nem cancela nada: elas continuam valendo."] : []),

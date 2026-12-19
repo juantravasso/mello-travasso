@@ -17,6 +17,7 @@ import {
 } from "./estoqueCore.server";
 import { configuracaoDaForma } from "./formaPagamentoCore.server";
 import { ErroDeNegocio } from "./resultado.server";
+import { paraCentavos } from "@/lib/centavos";
 
 // Grava uma captura (comprovante ou nota fiscal) inteira numa transação: a conta (ou as parcelas), o rateio entre
 // projetos e Depósito, os itens e a entrada de cada item no estoque do destino escolhido. Antes eram várias chamadas
@@ -122,7 +123,7 @@ export async function registrarCaptura(
             empresaId: ctx.empresaId,
             tipo: "pagar",
             obraId: obraDaConta,
-            valor: parte.valor,
+            valorCentavos: paraCentavos(parte.valor),
             dataLancamento: hoje,
             dataVencimento: parte.dataVencimento,
             status: baixaSozinha ? "baixada" : "em_aberto",
@@ -169,7 +170,7 @@ export async function registrarCaptura(
             data: rateiosDaParte.map((r) => ({
               contaFinanceiraId: conta.id,
               obraId: r.obraId,
-              valor: r.valor,
+              valorCentavos: paraCentavos(r.valor),
             })),
           });
         }
@@ -186,7 +187,7 @@ export async function registrarCaptura(
             quantidade: item.quantidade,
             unidade: item.unidade,
             valorUnitario: item.valorUnitario,
-            valorTotal: item.valorTotal,
+            valorTotalCentavos: paraCentavos(item.valorTotal),
             dataCompra: dados.data,
             fornecedor: dados.favorecido,
             criadoEm: agora,

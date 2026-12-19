@@ -10,6 +10,7 @@ import {
   visaoDoDeposito,
 } from "../src/services/data/server/depositoCore.server";
 import type { EntradaCaptura } from "../src/types";
+import { deCentavos, paraCentavos } from "../src/lib/centavos";
 
 // Teste de integração do Depósito (captura com rateio, transferência, devolução, custo) contra o banco REAL. Cria duas
 // empresas descartáveis (o nome leva um marcador aleatório), exercita as regras e apaga SÓ o que criou.
@@ -126,7 +127,7 @@ async function main() {
     ]);
     const conta = await prisma.contaFinanceira.findUniqueOrThrow({ where: { id: r.contaId }, include: { rateios: true } });
     assert.equal(conta.obraId, a1, "o projeto com a maior parte vira o projeto da conta");
-    assert.equal(somaRateios(conta.rateios), 440);
+    assert.equal(somaRateios(conta.rateios.map((r) => ({ ...r, valor: deCentavos(r.valorCentavos) }))), 440);
     assert.equal(await saldo("Tijolo", a1), 300);
     assert.equal(await saldo("Telha", a2), 100);
     assert.equal(await saldo("Telha", a1), 0);
@@ -135,11 +136,11 @@ async function main() {
   await teste("4. item para o Depósito: entra no estoque do Depósito e vira rateio, sem virar gasto de projeto", async () => {
     const r = await registrarCaptura(ctxA, nota(a1, { valor: 1000, itens: [item(a1, "Furadeira", 1, 200), item(deposito, "Brita", 40, 20)] }));
     const conta = await prisma.contaFinanceira.findUniqueOrThrow({ where: { id: r.contaId }, include: { rateios: true } });
-    assert.equal(somaRateios(conta.rateios), 1000);
+    assert.equal(somaRateios(conta.rateios.map((r) => ({ ...r, valor: deCentavos(r.valorCentavos) }))), 1000);
     const noDeposito = conta.rateios.find((x) => x.obraId === deposito);
     const noProjeto = conta.rateios.find((x) => x.obraId === a1);
-    assert.equal(noDeposito?.valor, 800);
-    assert.equal(noProjeto?.valor, 200);
+    assert.equal(deCentavos(noDeposito!.valorCentavos), 800);
+    assert.equal(deCentavos(noProjeto!.valorCentavos), 200);
     assert.equal(await saldo("Brita", deposito), 40);
     assert.equal(await saldo("Furadeira", a1), 1);
   });
@@ -168,11 +169,11 @@ async function main() {
     assert.equal(r.contasCriadas, 3);
     const contas = await prisma.contaFinanceira.findMany({ where: { parcelamentoId: { not: null }, descricao: { startsWith: "Compra de teste (parcela" }, empresaId: empA }, include: { rateios: true, itensProduto: true }, orderBy: { parcelaNumero: "asc" } });
     assert.equal(contas.length, 3);
-    for (const c of contas) assert.equal(somaRateios(c.rateios), c.valor);
+    for (const c of contas) assert.equal(somaRateios(c.rateios.map((r) => ({ ...r, valor: deCentavos(r.valorCentavos) }))), deCentavos(c.valorCentavos!));
     assert.equal(contas[0]?.itensProduto.length, 2);
     assert.equal(contas[1]?.itensProduto.length, 0);
-    assert.equal(somaRateios(contas.flatMap((c) => c.rateios.filter((x) => x.obraId === a1))), 70);
-    assert.equal(somaRateios(contas.flatMap((c) => c.rateios.filter((x) => x.obraId === a2))), 30);
+    assert.equal(somaRateios(contas.flatMap((c) => c.rateios.filter((x) => x.obraId === a1).map((r) => ({ ...r, valor: deCentavos(r.valorCentavos) })))), 70);
+    assert.equal(somaRateios(contas.flatMap((c) => c.rateios.filter((x) => x.obraId === a2).map((r) => ({ ...r, valor: deCentavos(r.valorCentavos) })))), 30);
   });
 
   await teste("7. entradas inválidas são recusadas e nada fica gravado", async () => {
@@ -228,7 +229,7 @@ async function main() {
     assert.equal(movs.length, 2);
     assert.deepEqual(movs.map((m) => m.tipo).sort(), ["entrada", "saida"]);
     assert.equal((await custosTransferidosPorProjeto(empA))[a2], 300);
-    assert.equal(await prisma.contaFinanceira.count({ where: { empresaId: empA, valor: 300 } }), 0, "não cria conta nem mexe no caixa");
+    assert.equal(await prisma.contaFinanceira.count({ where: { empresaId: empA, valorCentavos: paraCentavos(300) } }), 0, "não cria conta nem mexe no caixa");
   });
 
   await teste("11. transferência recusada (saldo, destino, produto de outra empresa, quantidade) não muda nada", async () => {

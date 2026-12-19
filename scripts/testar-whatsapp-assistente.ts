@@ -13,6 +13,7 @@ import { processarAudioRecebido } from "../src/services/data/server/assistente/a
 import * as calendario from "../src/services/data/server/calendarioCore.server";
 import { processarLembretes } from "../src/services/data/server/lembretesWorker.server";
 import { ErroWhatsapp } from "../src/lib/whatsapp/cliente.server";
+import { deCentavos, paraCentavos } from "../src/lib/centavos";
 
 // Teste de integração do assistente do WhatsApp contra o banco, com WhatsApp e IA FALSOS (nada sai para fora). A IA
 // falsa segue um roteiro: pede ferramentas e responde com o que o sistema devolveu, para conferir as barreiras
@@ -351,7 +352,7 @@ async function main(): Promise<void> {
     assert.equal(await conversarComAssistente(msg(c.chatId, "Sim!"), f), "executada");
     assert.equal(f.pedidos.length, 1, "o SIM não passa pela IA");
     const [conta] = await contasDe(c.empresaId);
-    assert.equal(conta.valor, 150);
+    assert.equal(deCentavos(conta.valorCentavos!), 150);
     assert.equal(conta.dataVencimento, "2026-12-10");
     assert.equal(conta.status, "em_aberto");
     assert.equal((conta.historico as { usuario: string }[])[0].usuario, "Maria Obras", "histórico com quem pediu, igual ao site");
@@ -383,7 +384,7 @@ async function main(): Promise<void> {
     assert.deepEqual(status, ["cancelada", "cancelada", "aguardando_confirmacao"]);
     await conversarComAssistente(msg(c.chatId, "pode"), f2);
     const contas = await contasDe(c.empresaId);
-    assert.deepEqual(contas.map((x) => x.valor), [160]);
+    assert.deepEqual(contas.map((x) => deCentavos(x.valorCentavos!)), [160]);
   });
 
   await teste("15. dois SIM ao mesmo tempo lançam uma conta só; SIM depois de 15 min não lança", async () => {
@@ -718,7 +719,7 @@ async function main(): Promise<void> {
 
   await teste("29. margem do projeto: recebido, pago, material do estoque, realizada e prevista; projeto inexistente vira pergunta", async () => {
     const c = await criarConta();
-    await prisma.obra.update({ where: { id: c.obraId }, data: { orcamentoPrevisto: 8000 } });
+    await prisma.obra.update({ where: { id: c.obraId }, data: { orcamentoPrevistoCentavos: paraCentavos(8000) } });
     const r1 = await lancar(c, { tipo: "receber", valor: 10_000, favorecido: "Cliente A" });
     await lancar(c, { tipo: "receber", valor: 5_000, favorecido: "Cliente A", vencimento: diasDeHoje(20) });
     const p1 = await lancar(c, { tipo: "pagar", valor: 4_000, favorecido: "Loja" });
@@ -792,7 +793,7 @@ async function main(): Promise<void> {
     assert.match(proposta, /Forma: Boleto/);
     assert.equal(await conversarComAssistente(msg(c.chatId, "sim"), f), "executada");
     const conta = await prisma.contaFinanceira.findFirstOrThrow({ where: { empresaId: c.empresaId } });
-    assert.equal(conta.valor, 250);
+    assert.equal(deCentavos(conta.valorCentavos!), 250);
     assert.equal(conta.dataVencimento, vence);
     assert.equal(conta.formaPagamento, "boleto");
     assert.match(conta.observacao ?? "", new RegExp(linha.replace(/\./g, "\\.")));

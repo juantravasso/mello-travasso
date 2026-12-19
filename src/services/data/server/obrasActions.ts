@@ -6,6 +6,7 @@ import { exigirGestaoEscritaAction, exigirGestaoAction } from "@/lib/auth/dal";
 import { ACESSO } from "@/lib/auth/modulos";
 import { novaObraSchema, atualizarObraSchema } from "@/lib/validacao/obras";
 import type { NovaObraInput, Obra } from "@/types";
+import { comCentavos, deCentavosOpcional } from "@/lib/centavos";
 
 function paraObra(registro: {
   id: string;
@@ -15,7 +16,7 @@ function paraObra(registro: {
   status: string;
   dataInicio: string;
   dataFim: string | null;
-  orcamentoPrevisto: number | null;
+  orcamentoPrevistoCentavos: bigint | null;
   observacoes: string | null;
   ehDeposito: boolean;
   criadoEm: string;
@@ -29,7 +30,7 @@ function paraObra(registro: {
     status: registro.status as Obra["status"],
     dataInicio: registro.dataInicio,
     dataFim: registro.dataFim ?? undefined,
-    orcamentoPrevisto: registro.orcamentoPrevisto ?? undefined,
+    orcamentoPrevisto: deCentavosOpcional(registro.orcamentoPrevistoCentavos),
     observacoes: registro.observacoes ?? undefined,
     ehDeposito: registro.ehDeposito || undefined,
     criadoEm: registro.criadoEm,
@@ -61,7 +62,7 @@ export async function criarObra(input: NovaObraInput): Promise<Obra> {
 
   const agora = new Date().toISOString();
   const registro = await prisma.obra.create({
-    data: { ...parsed.data, empresaId: sessao.empresaId, criadoEm: agora, atualizadoEm: agora },
+    data: { ...comCentavos(parsed.data, "orcamentoPrevisto"), empresaId: sessao.empresaId, criadoEm: agora, atualizadoEm: agora },
   });
   return paraObra(registro);
 }
@@ -77,7 +78,7 @@ export async function atualizarObra(id: string, input: Partial<NovaObraInput>): 
   const resultado = await prisma.obra.updateMany({
     // O Depósito não é projeto: nome, orçamento e status dele não se editam.
     where: { id, empresaId: sessao.empresaId, ehDeposito: false },
-    data: { ...parsed.data, atualizadoEm: new Date().toISOString() },
+    data: { ...comCentavos(parsed.data, "orcamentoPrevisto"), atualizadoEm: new Date().toISOString() },
   });
   if (resultado.count === 0) throw new Error("Projeto não encontrado.");
 

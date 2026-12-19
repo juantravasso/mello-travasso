@@ -27,6 +27,7 @@ import { dataDaBaixaAutomatica, deveBaixarSozinha, proximoVencimento } from "@/l
 import { reverterEstoqueDaConta } from "./estoqueCore.server";
 import { configuracaoDaForma } from "./formaPagamentoCore.server";
 import { ErroDeNegocio, executar } from "./resultado.server";
+import { deCentavos, paraCentavos } from "@/lib/centavos";
 
 // Regra de contas a pagar e a receber, sem depender da sessão de cookie: quem chama (a Server Action do site ou o
 // assistente do WhatsApp) já conferiu o login, o plano e o somente leitura, e passa aqui QUEM é e de qual empresa.
@@ -46,8 +47,8 @@ function paraConta(registro: ContaRegistro): ContaFinanceira {
     id: registro.id,
     tipo: registro.tipo as ContaFinanceira["tipo"],
     obraId: registro.obraId ?? undefined,
-    valor: registro.valor,
-    rateios: registro.rateios.length > 0 ? registro.rateios.map((r) => ({ obraId: r.obraId, valor: r.valor })) : undefined,
+    valor: deCentavos(registro.valorCentavos),
+    rateios: registro.rateios.length > 0 ? registro.rateios.map((r) => ({ obraId: r.obraId, valor: deCentavos(r.valorCentavos) })) : undefined,
     dataLancamento: registro.dataLancamento,
     dataVencimento: registro.dataVencimento,
     dataBaixa: registro.dataBaixa ?? undefined,
@@ -174,7 +175,6 @@ export interface ResumoFinanceiro {
   pagoPorCategoria: { categoria: string; total: number; quantidade: number }[];
 }
 
-const arred2 = (v: number) => Math.round(v * 100) / 100;
 
 /**
  * Totais do período para respostas rápidas (painel, assistente): pago e recebido pela data da baixa, o que vence no
@@ -188,7 +188,7 @@ export async function resumoFinanceiro(ctx: ContextoContas, de: string, ate: str
   if (tipos.length === 0) throw new Error("SEM_ACESSO_MODULO");
   const base = { empresaId: ctx.empresaId, tipo: { in: tipos } };
   const somar = (where: Prisma.ContaFinanceiraWhereInput) =>
-    prisma.contaFinanceira.groupBy({ by: ["tipo"], where: { ...base, ...where }, _sum: { valor: true }, _count: { _all: true } });
+    prisma.contaFinanceira.groupBy({ by: ["tipo"], where: { ...base, ...where }, _sum: { valorCentavos: true }, _count: { _all: true } });
   const [baixadas, previstas, atrasadas, categorias] = await Promise.all([
     somar({ status: "baixada", dataBaixa: { gte: de, lte: ate } }),
     somar({ status: "em_aberto", dataVencimento: { gte: de, lte: ate } }),
@@ -197,7 +197,7 @@ export async function resumoFinanceiro(ctx: ContextoContas, de: string, ate: str
       ? prisma.contaFinanceira.groupBy({
           by: ["categoria"],
           where: { empresaId: ctx.empresaId, tipo: "pagar", status: "baixada", dataBaixa: { gte: de, lte: ate } },
-          _sum: { valor: true },
+          _sum: { valorCentavos: true },
           _count: { _all: true },
         })
       : Promise.resolve([]),
@@ -205,7 +205,7 @@ export async function resumoFinanceiro(ctx: ContextoContas, de: string, ate: str
   const de_ = (linhas: typeof baixadas, tipo: TipoConta): TotalContas | null => {
     if (!tipos.includes(tipo)) return null;
     const l = linhas.find((x) => x.tipo === tipo);
-    return { total: arred2(l?._sum.valor ?? 0), quantidade: l?._count._all ?? 0 };
+    return { total: deCentavos(l?._sum?.valorCentavos ?? 0), quantidade: l?._count._all ?? 0 };
   };
   return {
     de,
@@ -217,7 +217,7 @@ export async function resumoFinanceiro(ctx: ContextoContas, de: string, ate: str
     pagarAtrasado: de_(atrasadas, "pagar"),
     receberAtrasado: de_(atrasadas, "receber"),
     pagoPorCategoria: categorias
-      .map((c) => ({ categoria: c.categoria ?? "sem_categoria", total: arred2(c._sum.valor ?? 0), quantidade: c._count._all }))
+      .map((c) => ({ categoria: c.categoria ?? "sem_categoria", total: deCentavos(c._sum.valorCentavos ?? 0), quantidade: c._count._all }))
       .sort((a, b) => b.total - a.total)
       .slice(0, 10),
   };
@@ -244,7 +244,7 @@ export async function listarContasNoCalendario(ctx: ContextoContas, de: string, 
     const pagar = c.tipo === "pagar";
     return {
       id: `conta-${c.id}`,
-      titulo: `${pagar ? "A pagar" : "A receber"}: ${c.favorecidoOuCliente} · ${moeda(c.valor)}`,
+      titulo: `${pagar ? "A pagar" : "A receber"}: ${c.favorecidoOuCliente} · ${moeda(deCentavos(c.valorCentavos))}`,
       descricao: c.descricao,
       categoria: "financeiro" as const,
       status: "agendado" as const,
@@ -253,7 +253,7 @@ export async function listarContasNoCalendario(ctx: ContextoContas, de: string, 
       criadoPor: { id: "", nome: "" },
       participantes: [],
       souCriador: true,
-      conta: { tipo: c.tipo as "pagar" | "receber", href: `/contas-a-${pagar ? "pagar" : "receber"}/${c.id}`, valor: c.valor, atrasada: c.dataVencimento < hoje },
+      conta: { tipo: c.tipo as "pagar" | "receber", href: `/contas-a-${pagar ? "pagar" : "receber"}/${c.id}`, valor: deCentavos(c.valorCentavos), atrasada: c.dataVencimento < hoje },
     };
   });
 }
@@ -273,7 +273,7 @@ export async function criarConta(ctx: ContextoContas, input: NovaContaFinanceira
   await validarReferencias(ctx.empresaId, parsed.data.obraId, parsed.data.tipo, parsed.data.fornecedorId);
 
   const agora = new Date().toISOString();
-  const { parcela, ...resto } = parsed.data;
+  const { parcela, valor, ...resto } = parsed.data;
   // Forma de pagamento configurada pela empresa: baixa automática (dinheiro, PIX…) ou dia fixo de vencimento (cartão).
   const configuracao = await configuracaoDaForma(prisma, ctx.empresaId, resto.formaPagamento);
   const baixaSozinha = !resto.precisaCompletarCadastro && deveBaixarSozinha({ categoria: resto.categoria, formaPagamento: resto.formaPagamento, parcelada: Boolean(parcela) }, configuracao);
@@ -285,6 +285,7 @@ export async function criarConta(ctx: ContextoContas, input: NovaContaFinanceira
   const registro = await prisma.contaFinanceira.create({
     data: {
       ...resto,
+      valorCentavos: paraCentavos(valor),
       dataVencimento,
       empresaId: ctx.empresaId,
       parcelaNumero: parcela?.numero,
@@ -312,7 +313,7 @@ export async function atualizarConta(ctx: ContextoContas, id: string,
   if (
     existente.rateios.length > 0 &&
     ((parsed.data.obraId !== undefined && parsed.data.obraId !== existente.obraId) ||
-      (parsed.data.valor !== undefined && parsed.data.valor !== existente.valor))
+      (parsed.data.valor !== undefined && parsed.data.valor !== deCentavos(existente.valorCentavos)))
   ) {
     throw new Error("Esta nota está dividida entre projetos: para mudar o valor ou o projeto, cancele e lance de novo.");
   }
@@ -329,7 +330,7 @@ export async function atualizarConta(ctx: ContextoContas, id: string,
     );
   }
 
-  const { parcela, ...resto } = parsed.data;
+  const { parcela, valor, ...resto } = parsed.data;
   const historicoAtual = (existente.historico as unknown as EventoHistorico[]) ?? [];
   // Ao completar o cadastro de uma conta em aberto com forma de baixa automática (dinheiro, PIX…), ela já é dada como paga.
   const categoriaFinal = resto.categoria ?? existente.categoria;
@@ -341,6 +342,7 @@ export async function atualizarConta(ctx: ContextoContas, id: string,
     where: { id, empresaId: ctx.empresaId },
     data: {
       ...resto,
+      ...(valor !== undefined ? { valorCentavos: paraCentavos(valor) } : {}),
       ...(parcela ? { parcelaNumero: parcela.numero, parcelaTotal: parcela.totalParcelas } : {}),
       ...(baixaSozinha ? { status: "baixada", dataBaixa: dataDaBaixaAutomatica(resto.dataVencimento ?? existente.dataVencimento, agoraIso.slice(0, 10)) } : {}),
       historico: [...historicoAtual, evento("edicao", ctx.nome), ...(baixaSozinha ? [evento("baixa", ctx.nome, "Baixa automática pela forma de pagamento")] : [])] as unknown as Prisma.InputJsonValue,

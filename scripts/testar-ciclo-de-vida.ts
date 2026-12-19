@@ -7,6 +7,7 @@ import { avisoDeFimEstaNaJanela, DIA_MS, fimDoDiaLocal } from "../src/lib/cicloD
 import type { MensagemEmail } from "../src/lib/email/enviar.server";
 import { agendarBoasVindas, descadastrarPorToken, processarCicloDeVida } from "../src/services/data/server/cicloDeVidaCore.server";
 import { estenderTeste, historicoDoTeste } from "../src/services/data/server/extensaoCore.server";
+import { paraCentavos } from "../src/lib/centavos";
 
 // Teste de integração do ciclo de vida (campanhas, fila de e-mails, avisos de fim do teste, extensão, encerramento,
 // descadastro) contra o banco REAL. Nenhum e-mail sai: o envio é substituído por um falso que só guarda as mensagens.
@@ -106,7 +107,7 @@ async function criarConta(empresaId: string): Promise<void> {
       empresaId,
       tipo: "pagar",
       obraId: obra.id,
-      valor: 100,
+      valorCentavos: paraCentavos(100),
       dataLancamento: "2026-10-01",
       dataVencimento: "2026-10-30",
       favorecidoOuCliente: "Fornecedor",

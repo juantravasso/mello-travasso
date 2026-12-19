@@ -58,7 +58,9 @@ model Obra {
   status            StatusObraDb
   dataInicio        String
   dataFim           String?
-  orcamentoPrevisto Float?
+  orcamentoPrevistoCentavos BigInt?
+  /// Coluna antiga em reais: mantida igual por gatilho até a limpeza, para permitir voltar atrás.
+  orcamentoPrevistoLegado Float? @ignore @map("orcamentoPrevisto")
   observacoes       String?
   criadoEm          String
   atualizadoEm      String
@@ -85,7 +87,9 @@ model ContaFinanceira {
   /// Null = despesa geral, sem projeto (só conta a pagar). Conta a receber sempre tem projeto.
   obraId                   String?
   obra                     Obra?         @relation(fields: [obraId], references: [id], onDelete: Restrict)
-  valor                    Float
+  valorCentavos BigInt
+  /// Coluna antiga em reais: mantida igual por gatilho até a limpeza, para permitir voltar atrás.
+  valorLegado Float? @ignore @map("valor")
   dataLancamento           String
   dataVencimento           String
   dataBaixa                String?
@@ -212,7 +216,9 @@ model ItemProduto {
   quantidade        Float
   unidade           String?
   valorUnitario     Float
-  valorTotal        Float
+  valorTotalCentavos BigInt
+  /// Coluna antiga em reais: mantida igual por gatilho até a limpeza, para permitir voltar atrás.
+  valorTotalLegado Float? @ignore @map("valorTotal")
   dataCompra        String
   fornecedor        String?
   criadoEm          String
@@ -239,7 +245,9 @@ model Funcionario {
   dataAdmissao String
   obraId       String?
   obra         Obra?               @relation(fields: [obraId], references: [id])
-  salario      Float?
+  salarioCentavos BigInt?
+  /// Coluna antiga em reais: mantida igual por gatilho até a limpeza, para permitir voltar atrás.
+  salarioLegado Float? @ignore @map("salario")
   status       StatusFuncionarioDb @default(ativo)
   /// Acesso ao sistema criado junto com o cadastro. Nulo = funcionário sem login.
   usuarioId    String?             @unique
@@ -1459,7 +1467,9 @@ model RateioConta {
   contaFinanceira   ContaFinanceira @relation(fields: [contaFinanceiraId], references: [id], onDelete: Cascade)
   obraId            String
   obra              Obra            @relation(fields: [obraId], references: [id])
-  valor             Float
+  valorCentavos BigInt
+  /// Coluna antiga em reais: mantida igual por gatilho até a limpeza, para permitir voltar atrás.
+  valorLegado Float? @ignore @map("valor")
 
   @@unique([contaFinanceiraId, obraId])
   @@index([obraId])
@@ -1712,12 +1722,24 @@ model Compra {
   obra               Obra           @relation(fields: [obraId], references: [id])
   categoria          String?
   formaPagamento     String?
-  frete              Float          @default(0)
-  seguro             Float          @default(0)
-  outrasDespesas     Float          @default(0)
-  descontoTotal      Float          @default(0)
-  valorProdutos      Float          @default(0)
-  valorTotal         Float          @default(0)
+  freteCentavos BigInt @default(0)
+  /// Coluna antiga em reais: mantida igual por gatilho até a limpeza, para permitir voltar atrás.
+  freteLegado Float? @ignore @map("frete")
+  seguroCentavos BigInt @default(0)
+  /// Coluna antiga em reais: mantida igual por gatilho até a limpeza, para permitir voltar atrás.
+  seguroLegado Float? @ignore @map("seguro")
+  outrasDespesasCentavos BigInt @default(0)
+  /// Coluna antiga em reais: mantida igual por gatilho até a limpeza, para permitir voltar atrás.
+  outrasDespesasLegado Float? @ignore @map("outrasDespesas")
+  descontoTotalCentavos BigInt @default(0)
+  /// Coluna antiga em reais: mantida igual por gatilho até a limpeza, para permitir voltar atrás.
+  descontoTotalLegado Float? @ignore @map("descontoTotal")
+  valorProdutosCentavos BigInt @default(0)
+  /// Coluna antiga em reais: mantida igual por gatilho até a limpeza, para permitir voltar atrás.
+  valorProdutosLegado Float? @ignore @map("valorProdutos")
+  valorTotalCentavos BigInt @default(0)
+  /// Coluna antiga em reais: mantida igual por gatilho até a limpeza, para permitir voltar atrás.
+  valorTotalLegado Float? @ignore @map("valorTotal")
   /// Parcelas escolhidas à mão: [{ valor, dataVencimento }]. Vazio = uma parcela na data da compra.
   parcelas           Json           @default("[]")
   observacao         String?
@@ -1753,8 +1775,12 @@ model CompraItem {
   fatorConversao   Float    @default(1)
   quantidade       Float
   valorUnitario    Float
-  desconto         Float    @default(0)
-  valorTotal       Float
+  descontoCentavos BigInt @default(0)
+  /// Coluna antiga em reais: mantida igual por gatilho até a limpeza, para permitir voltar atrás.
+  descontoLegado Float? @ignore @map("desconto")
+  valorTotalCentavos BigInt
+  /// Coluna antiga em reais: mantida igual por gatilho até a limpeza, para permitir voltar atrás.
+  valorTotalLegado Float? @ignore @map("valorTotal")
   obraId           String
   obra             Obra     @relation(fields: [obraId], references: [id])
   produtoId        String?

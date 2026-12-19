@@ -9,6 +9,7 @@ import type { AcessoTemporario, FiltrosFuncionario, Funcionario, NovoFuncionario
 import type { ModuloChave } from "@/lib/auth/modulos";
 import { ErroDeNegocio, executar } from "./resultado.server";
 import * as usuarios from "./usuariosEmpresaCore.server";
+import { comCentavos, deCentavosOpcional } from "@/lib/centavos";
 
 function paraFuncionario(registro: {
   id: string;
@@ -19,7 +20,7 @@ function paraFuncionario(registro: {
   cpf: string | null;
   dataAdmissao: string;
   obraId: string | null;
-  salario: number | null;
+  salarioCentavos: bigint | null;
   status: string;
   criadoEm: string;
   atualizadoEm: string;
@@ -33,7 +34,7 @@ function paraFuncionario(registro: {
     cpf: registro.cpf ?? undefined,
     dataAdmissao: registro.dataAdmissao,
     obraId: registro.obraId ?? undefined,
-    salario: registro.salario ?? undefined,
+    salario: deCentavosOpcional(registro.salarioCentavos),
     status: registro.status as StatusFuncionario,
     criadoEm: registro.criadoEm,
     atualizadoEm: registro.atualizadoEm,
@@ -81,7 +82,7 @@ export async function criarFuncionario(input: NovoFuncionarioInput): Promise<Fun
 
   const agora = new Date().toISOString();
   const registro = await prisma.funcionario.create({
-    data: { ...parsed.data, empresaId: sessao.empresaId, status: "ativo", criadoEm: agora, atualizadoEm: agora },
+    data: { ...comCentavos(parsed.data, "salario"), empresaId: sessao.empresaId, status: "ativo", criadoEm: agora, atualizadoEm: agora },
   });
   return paraFuncionario(registro);
 }
@@ -94,7 +95,7 @@ export async function atualizarFuncionario(id: string, input: Partial<NovoFuncio
 
   const resultado = await prisma.funcionario.updateMany({
     where: { id, empresaId: sessao.empresaId },
-    data: { ...parsed.data, atualizadoEm: new Date().toISOString() },
+    data: { ...comCentavos(parsed.data, "salario"), atualizadoEm: new Date().toISOString() },
   });
   if (resultado.count === 0) throw new Error("Funcionário não encontrado.");
 
@@ -149,7 +150,7 @@ export async function criarFuncionarioComAcesso(
     const agora = new Date().toISOString();
     try {
       const registro = await prisma.funcionario.create({
-        data: { ...parsed.data, empresaId: sessao.empresaId, status: "ativo", usuarioId: criado.usuarioId, criadoEm: agora, atualizadoEm: agora },
+        data: { ...comCentavos(parsed.data, "salario"), empresaId: sessao.empresaId, status: "ativo", usuarioId: criado.usuarioId, criadoEm: agora, atualizadoEm: agora },
       });
       return { funcionario: paraFuncionario(registro), acesso: criado };
     } catch (erro) {

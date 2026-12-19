@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 import { PrismaClient } from "@prisma/client";
 import { CHAVES_MODULO, type ModuloChave } from "../src/lib/auth/modulos";
+import { paraCentavos } from "../src/lib/centavos";
 import {
   atualizarTour,
   definirChecklistOculto,
@@ -201,7 +202,7 @@ async function main(): Promise<void> {
     assert.equal(await eventos("item_checklist_concluido", e), 1, "ler de novo não conta de novo");
 
     await prisma.contaFinanceira.create({
-      data: { empresaId: e, tipo: "pagar", obraId: obra.id, valor: 10, dataLancamento: "2026-10-01", dataVencimento: "2026-10-30", favorecidoOuCliente: "Fornecedor", descricao: "Conta", comprovanteUrl: "data:image/png;base64,AAAA", criadoEm: iso(), atualizadoEm: iso() },
+      data: { empresaId: e, tipo: "pagar", obraId: obra.id, valorCentavos: paraCentavos(10), dataLancamento: "2026-10-01", dataVencimento: "2026-10-30", favorecidoOuCliente: "Fornecedor", descricao: "Conta", comprovanteUrl: "data:image/png;base64,AAAA", criadoEm: iso(), atualizadoEm: iso() },
     });
     await prisma.empresa.update({ where: { id: e }, data: { telefone: "21999990000", cidade: "Duque de Caxias" } });
     c = await estadoDoChecklist(ctx);

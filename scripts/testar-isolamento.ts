@@ -13,6 +13,7 @@
 // where/updateMany/deleteMany com { id, empresaId } — que é a defesa real
 // contra IDOR entre empresas.
 import { PrismaClient } from "@prisma/client";
+import { paraCentavos } from "../src/lib/centavos";
 
 const prisma = new PrismaClient();
 
@@ -83,7 +84,7 @@ async function main() {
         empresaId: empresaA.id,
         tipo: "pagar",
         obraId: obraA.id,
-        valor: 100,
+        valorCentavos: paraCentavos(100),
         dataLancamento: "2026-01-01",
         dataVencimento: "2026-02-01",
         favorecidoOuCliente: "Fornecedor A",
@@ -104,7 +105,7 @@ async function main() {
         descricao: "[fixture] item A",
         quantidade: 1,
         valorUnitario: 10,
-        valorTotal: 10,
+        valorTotalCentavos: paraCentavos(10),
         dataCompra: "2026-01-01",
         criadoEm: agora,
       },

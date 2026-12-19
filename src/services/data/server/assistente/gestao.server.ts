@@ -9,6 +9,7 @@ import * as contas from "../contasCore.server";
 import { custosTransferidosPorProjeto } from "../depositoCore.server";
 import { definirResumoDiario } from "../whatsappCore.server";
 import { citar, ferramenta, PedidoIncompleto, type Ferramenta } from "./ferramentas.server";
+import { deCentavosOpcional } from "@/lib/centavos";
 
 // Consultas de gestão pelo assistente: quem deve à empresa, margem dos projetos e estoque. Só leitura, pelas mesmas
 // regras e cálculos das telas (resumo do projeto = calcularResumoFinanceiro; material do Depósito = o mesmo custo
@@ -72,17 +73,18 @@ const quemMeDeve = ferramenta({
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-type ObraBasica = { id: string; nome: string; cliente: string; status: string; orcamentoPrevisto: number | null };
+type ObraBasica = { id: string; nome: string; cliente: string; status: string; orcamentoPrevistoCentavos: bigint | null };
 
 async function resumoDoProjeto(ctx: Parameters<Ferramenta["executar"]>[0], obra: ObraBasica, materiais: Record<string, number> | null) {
   const lista = await contas.listarContas(ctx.contas, { obraId: obra.id, limite: 500 });
-  const paraCalculo = { id: obra.id, orcamentoPrevisto: obra.orcamentoPrevisto ?? undefined } as Obra;
+  const orcamento = deCentavosOpcional(obra.orcamentoPrevistoCentavos);
+  const paraCalculo = { id: obra.id, orcamentoPrevisto: orcamento } as Obra;
   const r = calcularResumoFinanceiro(paraCalculo, lista, materiais?.[obra.id] ?? 0);
   return {
     projeto: obra.nome,
     cliente: obra.cliente,
     status: obra.status,
-    orcamento: obra.orcamentoPrevisto,
+    orcamento: orcamento ?? null,
     recebido: arred(r.totalRecebido),
     aReceber: arred(r.totalAReceber),
     pago: arred(r.totalPago),
@@ -106,7 +108,7 @@ const margemProjeto = ferramenta({
     const materiais = temAlgumModulo(ctx.contas, ACESSO.transferenciasLer) ? await custosTransferidosPorProjeto(ctx.contas.empresaId) : null;
     const obras = await prisma.obra.findMany({
       where: { empresaId: ctx.contas.empresaId, ehDeposito: false },
-      select: { id: true, nome: true, cliente: true, status: true, orcamentoPrevisto: true },
+      select: { id: true, nome: true, cliente: true, status: true, orcamentoPrevistoCentavos: true },
       orderBy: { atualizadoEm: "desc" },
       take: 300,
     });

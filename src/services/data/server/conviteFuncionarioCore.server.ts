@@ -20,6 +20,7 @@ import type {
   SituacaoConviteFuncionario,
 } from "@/types";
 import { ErroDeNegocio } from "./resultado.server";
+import { comCentavos, deCentavosOpcional } from "@/lib/centavos";
 
 // Cadastro de funcionário por link. O dono gera um link individual (uso único, 7 dias); a pessoa preenche os próprios
 // dados numa página pública; a ficha fica aguardando a aprovação do dono, que completa salário e projeto. Nada aqui
@@ -125,7 +126,7 @@ export async function aprovarConvite(ctx: ContextoConvite, id: string, entrada: 
     });
     if (marcado.count === 0) throw new ErroDeNegocio("Convite não encontrado ou já decidido.");
     const registro = await tx.funcionario.create({
-      data: { ...parsed.data, empresaId: ctx.empresaId, status: "ativo", criadoEm: agora, atualizadoEm: agora },
+      data: { ...comCentavos(parsed.data, "salario"), empresaId: ctx.empresaId, status: "ativo", criadoEm: agora, atualizadoEm: agora },
     });
     await tx.conviteFuncionario.update({ where: { id }, data: { funcionarioId: registro.id } });
     return {
@@ -137,7 +138,7 @@ export async function aprovarConvite(ctx: ContextoConvite, id: string, entrada: 
       cpf: registro.cpf ?? undefined,
       dataAdmissao: registro.dataAdmissao,
       obraId: registro.obraId ?? undefined,
-      salario: registro.salario ?? undefined,
+      salario: deCentavosOpcional(registro.salarioCentavos),
       status: "ativo",
       criadoEm: registro.criadoEm,
       atualizadoEm: registro.atualizadoEm,

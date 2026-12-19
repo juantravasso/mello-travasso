@@ -7,6 +7,7 @@ import { itensProdutoEmLoteSchema } from "@/lib/validacao/itensProduto";
 import type { FiltrosItemProduto, HistoricoPrecoProduto, ItemProduto, NovoItemProdutoInput } from "@/types";
 import { normalizarDescricao } from "@/lib/normalizarTexto";
 import { registrarMovimentoComTx, resolverProdutoComTx } from "./estoqueCore.server";
+import { comCentavos, deCentavos, paraCentavos } from "@/lib/centavos";
 
 function paraItem(registro: {
   id: string;
@@ -16,7 +17,7 @@ function paraItem(registro: {
   quantidade: number;
   unidade: string | null;
   valorUnitario: number;
-  valorTotal: number;
+  valorTotalCentavos: bigint;
   dataCompra: string;
   fornecedor: string | null;
   produtoId: string | null;
@@ -30,7 +31,7 @@ function paraItem(registro: {
     quantidade: registro.quantidade,
     unidade: registro.unidade ?? undefined,
     valorUnitario: registro.valorUnitario,
-    valorTotal: registro.valorTotal,
+    valorTotal: deCentavos(registro.valorTotalCentavos),
     dataCompra: registro.dataCompra,
     fornecedor: registro.fornecedor ?? undefined,
     produtoId: registro.produtoId ?? undefined,
@@ -87,7 +88,7 @@ export async function criarItensProdutoEmLote(itens: NovoItemProdutoInput[]): Pr
     const resultados = [];
     for (const item of parsed.data) {
       const criado = await tx.itemProduto.create({
-        data: { ...item, empresaId: sessao.empresaId, criadoEm: agora },
+        data: { ...comCentavos(item, "valorTotal") as Omit<typeof item, "valorTotal">, valorTotalCentavos: paraCentavos(item.valorTotal), empresaId: sessao.empresaId, criadoEm: agora },
       });
 
       const produto = await resolverProdutoComTx(tx, sessao.empresaId, item.descricao);

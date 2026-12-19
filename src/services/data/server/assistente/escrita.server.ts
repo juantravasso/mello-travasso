@@ -2,7 +2,8 @@ import "server-only";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ACESSO, temAlgumModulo, type ModuloChave } from "@/lib/auth/modulos";
-import { categoriasPagar, categoriasReceber, formasPagamento, rotulosCategoriaPagar, rotulosCategoriaReceber, rotulosFormaPagamento } from "@/lib/categorias";
+import { categoriasPagar, categoriasReceber, formasPagamento, rotulosFormaPagamento } from "@/lib/categorias";
+import { planoDaEmpresa } from "../planoContas.server";
 import { lerBoleto } from "@/lib/boleto";
 import { urlDoSite } from "@/lib/rede/site";
 import type { ContaFinanceira, TipoConta } from "@/types";
@@ -26,7 +27,6 @@ const semAcento = (t: string) =>
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
     .trim();
-const rotuloCategoria = (c: string) => (rotulosCategoriaPagar as Record<string, string>)[c] ?? (rotulosCategoriaReceber as Record<string, string>)[c] ?? c;
 const link = (c: { id: string; tipo: string }) => `${urlDoSite()}/contas-a-${c.tipo === "pagar" ? "pagar" : "receber"}/${c.id}`;
 
 function exigirEscrita(ctx: ContextoFerramenta, tipo: TipoConta): void {
@@ -149,6 +149,9 @@ const lancarConta = ferramenta({
     if (a.categoria && !(a.tipo === "pagar" ? (categoriasPagar as string[]) : (categoriasReceber as string[])).includes(a.categoria)) {
       throw new PedidoIncompleto(`Categoria ${a.categoria} não vale para conta a ${a.tipo}. Use: ${(a.tipo === "pagar" ? categoriasPagar : categoriasReceber).join(", ")}.`);
     }
+    // O nome e a situação da categoria são os do plano de contas da empresa.
+    const contaDoPlano = a.categoria ? (await planoDaEmpresa(ctx.contas.empresaId, a.tipo)).find((c) => c.chave === a.categoria) : undefined;
+    if (contaDoPlano && !contaDoPlano.ativo) throw new PedidoIncompleto(`A categoria "${contaDoPlano.nome}" está desativada nesta empresa. Pergunte qual usar.`);
     const vencimentoPedido = a.vencimento ?? vencimentoDoBoleto;
     if (!a.ja_pago && !vencimentoPedido) throw new PedidoIncompleto("Falta a data de vencimento. Pergunte ao usuário.");
     const pagoEm = a.ja_pago ? (a.pago_em ?? ctx.hoje) : undefined;
@@ -168,6 +171,8 @@ const lancarConta = ferramenta({
     const parecida = mesmasDatas.find((c) => [...palavras(`${c.favorecidoOuCliente} ${c.descricao}`)].some((p) => doPedido.has(p)));
 
     const forma = a.forma_pagamento ?? (linhaBoleto ? "boleto" : undefined);
+    const ajusteDaForma = forma ? await prisma.configuracaoFormaPagamento.findUnique({ where: { empresaId_chave: { empresaId: ctx.contas.empresaId, chave: forma } } }) : null;
+    if (a.forma_pagamento && ajusteDaForma?.ativo === false) throw new PedidoIncompleto("Essa forma de pagamento está desativada nesta empresa. Pergunte qual usar.");
     const linhas = [
       `Vou lançar uma conta a ${a.tipo === "pagar" ? "pagar" : "receber"}:`,
       `• ${a.tipo === "pagar" ? "Favorecido" : "Cliente"}: ${a.favorecido}`,
@@ -175,8 +180,8 @@ const lancarConta = ferramenta({
       `• Valor: ${real(valor)}`,
       `• Vencimento: ${dataBr(vencimento)}`,
       `• Projeto: ${projeto ? projeto.nome : "nenhum (despesa geral)"}`,
-      ...(a.categoria ? [`• Categoria: ${rotuloCategoria(a.categoria)}`] : []),
-      ...(forma ? [`• Forma: ${(rotulosFormaPagamento as Record<string, string>)[forma]}`] : []),
+      ...(a.categoria ? [`• Categoria: ${contaDoPlano?.nome ?? a.categoria}`] : []),
+      ...(forma ? [`• Forma: ${ajusteDaForma?.nome ?? (rotulosFormaPagamento as Record<string, string>)[forma]}`] : []),
       ...(linhaBoleto ? [`• Boleto: ${linhaBoleto}`] : []),
       `• Situação: ${pagoEm ? `já ${a.tipo === "pagar" ? "paga" : "recebida"} em ${dataBr(pagoEm)}` : "em aberto"}`,
       ...(parecida ? ["", `Atenção: já existe uma conta com o mesmo valor e vencimento (${parecida.favorecidoOuCliente} · ${parecida.descricao}). Confira se não é a mesma.`] : []),

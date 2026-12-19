@@ -267,6 +267,24 @@ model Funcionario {
 
 // Categorias e formas de pagamento cadastradas pelos usuários, além das
 // opções padrão (que ficam fixas em src/lib/categorias.ts).
+/// Ajuste de uma conta do plano (código, grupo, linha do DRE, ativa). A `chave` é o valor gravado em
+/// ContaFinanceira.categoria; a lista padrão fica no código (lib/erp/planoDeContas.ts).
+model ContaDoPlano {
+  id           String      @id @default(uuid())
+  empresaId    String
+  empresa      Empresa     @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  tipoConta    TipoContaDb
+  chave        String
+  codigo       String?
+  nome         String?
+  grupo        String?
+  linhaDre     String?
+  ativo        Boolean     @default(true)
+  atualizadoEm String
+
+  @@unique([empresaId, tipoConta, chave])
+}
+
 model CategoriaPersonalizada {
   id        String      @id @default(uuid())
   empresaId String
@@ -340,6 +358,11 @@ model Empresa {
   bairro                    String?
   cidade                    String?
   estado                    String?
+  // Dados fiscais, para a emissão de notas.
+  inscricaoEstadual         String?
+  inscricaoMunicipal        String?
+  regimeTributario          String?
+  cnae                      String?
   plano                     PlanoDb
   testeTerminaEm            String? // ISO datetime; null em cortesia/ativo (RF-07, RF-17)
   aceiteTermosVersao        String
@@ -408,6 +431,8 @@ model Empresa {
   convitesFuncionario           ConviteFuncionario[]
   /// O cadastro veio de um link de indicação: ao publicar o perfil, a empresa que convidou passa a indicá-la.
   indicadaPorConvite            Boolean                       @default(false)
+
+  contasDoPlano ContaDoPlano[]
 
   @@index([convidadaPorId])
 }
@@ -1600,6 +1625,9 @@ model ConfiguracaoFormaPagamento {
   empresa         Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
   chave           String
   baixaAutomatica Boolean
+  /// Nome que a empresa deu à forma padrão (as criadas por ela guardam o nome no próprio cadastro).
+  nome            String?
+  ativo           Boolean  @default(true)
   /// Dia do mês (1 a 31) em que a conta vence, ex.: o vencimento da fatura do cartão. Nulo = vence na data do lançamento.
   diaVencimento   Int?
   atualizadoEm    String

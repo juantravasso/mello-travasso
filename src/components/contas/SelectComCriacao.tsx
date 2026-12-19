@@ -91,10 +91,10 @@ export function SelectComCriacao({
   const padrao = opcoes.filter((o) => !o.personalizada);
 
   return (
-    <>
+    <div className="flex min-w-0 flex-col gap-1">
       <Select label={label} value={value} onChange={(e) => aoMudar(e.target.value)}>
         <option value="">{opcional ? `${rotuloVazio}` : "Selecione"}</option>
-        {opcoes.map((opcao) => (
+        {opcoes.filter((o) => !o.inativa || o.valor === value).map((opcao) => (
           <option key={opcao.valor} value={opcao.valor}>
             {opcao.rotulo}
           </option>
@@ -105,7 +105,7 @@ export function SelectComCriacao({
         <button
           type="button"
           onClick={abrirGerenciador}
-          className="-mt-1 w-fit text-xs font-medium text-primary underline underline-offset-2 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-primary"
+          className="w-fit text-xs font-medium text-primary underline underline-offset-2 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-primary"
         >
           Editar {label.replace(/\s*\(opcional\)\s*/i, "").toLowerCase()}
         </button>
@@ -158,7 +158,7 @@ export function SelectComCriacao({
             )}
             {padrao.length > 0 && (
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted">Padrão do sistema (não mudam)</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted">Padrão do sistema</p>
                 <p className="mt-1 text-sm text-muted">{padrao.map((o) => o.rotulo).join(" · ")}</p>
               </div>
             )}
@@ -173,6 +173,6 @@ export function SelectComCriacao({
           </div>
         </Modal>
       )}
-    </>
+    </div>
   );
 }

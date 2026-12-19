@@ -82,6 +82,8 @@ export interface EmpresaPorCnpj {
   bairro?: string;
   cidade?: string;
   estado?: string;
+  /** CNAE principal, 7 dígitos. */
+  cnae?: string;
 }
 
 function textoOuUndefined(valor: unknown): string | undefined {
@@ -117,6 +119,7 @@ export async function buscarEmpresaPorCnpj(cnpj: string): Promise<EmpresaPorCnpj
       bairro: textoOuUndefined(dados.bairro),
       cidade: textoOuUndefined(dados.municipio),
       estado: textoOuUndefined(dados.uf),
+      cnae: typeof dados.cnae_fiscal === "number" ? String(dados.cnae_fiscal).padStart(7, "0") : undefined,
     };
   } catch {
     return null;

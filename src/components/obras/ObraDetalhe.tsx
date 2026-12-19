@@ -11,7 +11,7 @@ import { Modal } from "@/components/ui/Modal";
 import { StatusObraBadge } from "@/components/ui/StatusObraBadge";
 import { ContaListItem } from "@/components/contas/ContaListItem";
 import { formatarData, formatarMoeda, hojeISO } from "@/lib/formatadores";
-import { rotulosCategoriaPagar } from "@/lib/categorias";
+import { useCatalogoCategorias } from "@/hooks/useCatalogo";
 import { mensagemDeErro } from "@/lib/mensagemErroAcao";
 import { useStatusPlano } from "@/components/layout/StatusPlanoContext";
 import { calcularResumoFinanceiro, margemDoProjeto } from "@/lib/resumoFinanceiro";
@@ -19,6 +19,7 @@ import { contaTocaDestino, valorDoDestino } from "@/lib/estoque/rateio";
 
 export function ObraDetalhe({ obraId }: { obraId: string }) {
   const [obra, setObra] = useState<Obra | null>(null);
+  const contasDoPlano = useCatalogoCategorias("pagar");
   const [contas, setContas] = useState<ContaFinanceira[]>([]);
   const [transferencias, setTransferencias] = useState<TransferenciaDeposito[]>([]);
   const [totalMateriais, setTotalMateriais] = useState(0);
@@ -94,7 +95,7 @@ export function ObraDetalhe({ obraId }: { obraId: string }) {
   const porCategoria = new Map<string, number>();
   for (const c of contasPagar) {
     if (c.status === "cancelada") continue;
-    const chave = c.categoria ? ((rotulosCategoriaPagar as Record<string, string>)[c.categoria] ?? c.categoria) : "Sem categoria";
+    const chave = c.categoria ? contasDoPlano.rotuloDe(c.categoria) : "Sem categoria";
     porCategoria.set(chave, (porCategoria.get(chave) ?? 0) + valorDoDestino(c, obra.id));
   }
   const categorias = [...porCategoria.entries()].sort((a, b) => b[1] - a[1]);

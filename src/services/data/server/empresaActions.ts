@@ -20,6 +20,10 @@ type EmpresaRegistro = {
   bairro: string | null;
   cidade: string | null;
   estado: string | null;
+  inscricaoEstadual: string | null;
+  inscricaoMunicipal: string | null;
+  regimeTributario: string | null;
+  cnae: string | null;
 };
 
 function paraEmpresaAtual(registro: EmpresaRegistro): EmpresaAtual {
@@ -37,6 +41,10 @@ function paraEmpresaAtual(registro: EmpresaRegistro): EmpresaAtual {
     bairro: registro.bairro ?? undefined,
     cidade: registro.cidade ?? undefined,
     estado: registro.estado ?? undefined,
+    inscricaoEstadual: registro.inscricaoEstadual ?? undefined,
+    inscricaoMunicipal: registro.inscricaoMunicipal ?? undefined,
+    regimeTributario: registro.regimeTributario ?? undefined,
+    cnae: registro.cnae ?? undefined,
   };
 }
 
@@ -67,12 +75,14 @@ export async function atualizarEmpresaAtual(
   }
   const parsed = atualizarEmpresaSchema.safeParse(input);
   if (!parsed.success) {
-    return { ok: false, mensagem: "Confira os campos destacados." };
+    return { ok: false, mensagem: parsed.error.issues[0]?.message ?? "Confira os campos." };
   }
 
+  // Campo apagado na tela é apagado no banco (vazio vira nulo); ausente fica como estava.
+  const dados = Object.fromEntries(Object.entries(parsed.data).map(([campo, valor]) => [campo, valor === "" ? null : valor]));
   const registro = await prisma.empresa.update({
     where: { id: sessao.empresaId },
-    data: { ...parsed.data, atualizadoEm: new Date().toISOString() },
+    data: { ...dados, atualizadoEm: new Date().toISOString() },
   });
   return { ok: true, dados: paraEmpresaAtual(registro) };
 }

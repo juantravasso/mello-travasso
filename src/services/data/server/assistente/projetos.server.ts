@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ACESSO, temAlgumModulo } from "@/lib/auth/modulos";
-import { rotulosCategoriaPagar } from "@/lib/categorias";
+import { nomesDasContas } from "../planoContas.server";
 import { contaTocaDestino, valorDoDestino } from "@/lib/estoque/rateio";
 import { calcularResumoFinanceiro, margemDoProjeto } from "@/lib/resumoFinanceiro";
 import { textoResumoFinal } from "@/lib/whatsapp/resumoProjeto";
@@ -70,10 +70,11 @@ async function resumoDoEncerramento(ctx: ContextoFerramenta, obraId: string): Pr
   const r = calcularResumoFinanceiro({ id: obra.id, orcamentoPrevisto: deCentavosOpcional(obra.orcamentoPrevistoCentavos) } as Obra, lista, materiais);
   const m = margemDoProjeto(r);
 
+  const nomeDaConta = await nomesDasContas(empresaId, "pagar");
   const porCategoria = new Map<string, number>();
   for (const c of lista) {
     if (c.tipo !== "pagar" || c.status === "cancelada") continue;
-    const nome = c.categoria ? ((rotulosCategoriaPagar as Record<string, string>)[c.categoria] ?? c.categoria) : "Sem categoria";
+    const nome = c.categoria ? nomeDaConta(c.categoria) : "Sem categoria";
     porCategoria.set(nome, (porCategoria.get(nome) ?? 0) + valorDoDestino(c, obraId));
   }
   const porProduto = new Map<string, { quantidade: number; unidade: string; custo: number }>();

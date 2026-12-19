@@ -28,12 +28,12 @@ export function FormasPagamentoConfig() {
       .catch((e) => setErro(mensagemDeErro(e)));
   }, []);
 
-  async function salvar(forma: FormaPagamentoConfigurada, mudanca: { baixaAutomatica?: boolean; diaVencimento?: number | null }) {
+  async function salvar(forma: FormaPagamentoConfigurada, mudanca: { baixaAutomatica?: boolean; diaVencimento?: number | null; ativo?: boolean; rotulo?: string }) {
     const proxima = { ...forma, ...mudanca };
     setSalvando(forma.chave);
     setErro(null);
     try {
-      const r = await salvarConfiguracaoFormaPagamento({ chave: forma.chave, baixaAutomatica: proxima.baixaAutomatica, diaVencimento: proxima.diaVencimento });
+      const r = await salvarConfiguracaoFormaPagamento({ chave: forma.chave, baixaAutomatica: proxima.baixaAutomatica, diaVencimento: proxima.diaVencimento, ativo: proxima.ativo, nome: mudanca.rotulo });
       if (!r.ok) throw new Error(r.mensagem);
       setFormas((atual) => atual?.map((f) => (f.chave === forma.chave ? proxima : f)) ?? atual);
     } catch (e) {
@@ -71,7 +71,7 @@ export function FormasPagamentoConfig() {
         <ul className="flex flex-col divide-y divide-border">
           {formas.map((f) => (
             <li key={f.chave} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
-              <div className="min-w-0 sm:flex-1">
+              <div className="flex min-w-0 flex-col gap-1 sm:flex-1">
                 <Interruptor
                   rotulo={f.rotulo}
                   apoio={f.baixaAutomatica ? "Baixa automática ligada" : "Fica em aberto até a baixa"}
@@ -79,6 +79,23 @@ export function FormasPagamentoConfig() {
                   desabilitado={salvando === f.chave}
                   aoAlternar={() => void salvar(f, { baixaAutomatica: !f.baixaAutomatica })}
                 />
+                <label className="flex w-fit items-center gap-2 text-xs text-muted">
+                  <input type="checkbox" className="size-4" checked={f.ativo} disabled={salvando === f.chave} onChange={() => void salvar(f, { ativo: !f.ativo })} />
+                  Aparece para escolher nos lançamentos
+                </label>
+                {f.padrao && (
+                  <Input
+                    label="Nome mostrado"
+                    defaultValue={f.rotulo}
+                    maxLength={60}
+                    disabled={salvando === f.chave}
+                    onBlur={(e) => {
+                      const nome = e.target.value.trim();
+                      if (!nome) e.target.value = f.rotulo;
+                      else if (nome !== f.rotulo) void salvar(f, { rotulo: nome });
+                    }}
+                  />
+                )}
               </div>
               {!f.baixaAutomatica && (
                 <div className="w-full sm:w-44">

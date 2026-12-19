@@ -17,6 +17,8 @@ const salvarSchema = z
     chave: z.string().trim().min(1).max(100),
     baixaAutomatica: z.boolean(),
     diaVencimento: z.number().int().min(1).max(31).nullable(),
+    nome: z.string().trim().max(60).optional(),
+    ativo: z.boolean().optional(),
   })
   .strict();
 
@@ -31,7 +33,7 @@ export async function listarFormasPagamentoConfiguradas(): Promise<ResultadoActi
     const montar = (chave: string, rotulo: string, padrao: boolean): FormaPagamentoConfigurada => {
       const c = porChave.get(chave);
       const base = c ? { baixaAutomatica: c.baixaAutomatica, diaVencimento: c.diaVencimento } : configuracaoPadrao(chave);
-      return { chave, rotulo, padrao, ...base };
+      return { chave, rotulo: (padrao && c?.nome) || rotulo, padrao, ativo: c?.ativo ?? true, ...base };
     };
     return [
       ...formasPagamento.map((chave) => montar(chave, rotulosFormaPagamento[chave] ?? chave, true)),
@@ -40,13 +42,13 @@ export async function listarFormasPagamentoConfiguradas(): Promise<ResultadoActi
   });
 }
 
-export async function salvarConfiguracaoFormaPagamento(entrada: { chave: string; baixaAutomatica: boolean; diaVencimento: number | null }): Promise<ResultadoAction<null>> {
+export async function salvarConfiguracaoFormaPagamento(entrada: { chave: string; baixaAutomatica: boolean; diaVencimento: number | null; nome?: string; ativo?: boolean }): Promise<ResultadoAction<null>> {
   return executar(async () => {
     const sessao = await exigirGestaoEscritaAction(...ACESSO.catalogoEscrever);
     if (sessao.papel !== "dono") throw new ErroDeNegocio("Só o dono da empresa muda as formas de pagamento.");
     const parsed = salvarSchema.safeParse(entrada);
     if (!parsed.success) throw new ErroDeNegocio("Confira os dados: o dia do vencimento vai de 1 a 31.");
-    const { chave, baixaAutomatica, diaVencimento } = parsed.data;
+    const { chave, baixaAutomatica, diaVencimento, nome, ativo } = parsed.data;
 
     // A chave é de uma forma padrão ou de uma forma criada por ESTA empresa (nunca de outra).
     if (!formasPagamento.includes(chave)) {
@@ -56,8 +58,9 @@ export async function salvarConfiguracaoFormaPagamento(entrada: { chave: string;
     const atualizadoEm = new Date().toISOString();
     await prisma.configuracaoFormaPagamento.upsert({
       where: { empresaId_chave: { empresaId: sessao.empresaId, chave } },
-      create: { empresaId: sessao.empresaId, chave, baixaAutomatica, diaVencimento, atualizadoEm },
-      update: { baixaAutomatica, diaVencimento, atualizadoEm },
+      create: { empresaId: sessao.empresaId, chave, baixaAutomatica, diaVencimento, nome: nome || null, ativo: ativo ?? true, atualizadoEm },
+      // Campo ausente fica como estava.
+      update: { baixaAutomatica, diaVencimento, nome: nome === undefined ? undefined : nome || null, ativo, atualizadoEm },
     });
     return null;
   });

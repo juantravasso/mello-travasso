@@ -57,6 +57,8 @@ export function dataDaBaixaAutomatica(dataVencimento: string, hojeIso: string): 
 export interface FormaPagamentoConfigurada extends ConfiguracaoForma {
   chave: string;
   rotulo: string;
+  /** Forma desativada some das listas de escolha; o que já foi lançado continua com ela. */
+  ativo: boolean;
   /** Padrão do sistema (não pode ser apagada) ou criada pela empresa. */
   padrao: boolean;
 }

@@ -27,6 +27,10 @@ export interface EmpresaAtual {
   bairro?: string;
   cidade?: string;
   estado?: string;
+  inscricaoEstadual?: string;
+  inscricaoMunicipal?: string;
+  regimeTributario?: string;
+  cnae?: string;
 }
 
 export type NovaEmpresaAtualInput = Omit<EmpresaAtual, "id" | "documento" | "tipoPessoa">;

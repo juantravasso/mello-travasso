@@ -1,11 +1,12 @@
 "use client";
 
+import { emAba } from "@/components/layout/AbasContext";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { useStatusPlano } from "@/components/layout/StatusPlanoContext";
 import { Card } from "@/components/ui/Card";
 import { CompraForm } from "@/components/compras/CompraForm";
 
-export default function NovaCompraPage() {
+function NovaCompraPage() {
   const { somenteLeitura } = useStatusPlano();
   return (
     <div className="mx-auto max-w-4xl animar-entrada">
@@ -18,3 +19,5 @@ export default function NovaCompraPage() {
     </div>
   );
 }
+
+export default emAba(NovaCompraPage);

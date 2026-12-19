@@ -1,5 +1,6 @@
 "use client";
 
+import { emAba } from "@/components/layout/AbasContext";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { HistoricoPrecoProduto } from "@/types";
@@ -12,7 +13,7 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { GraficoPreco } from "@/components/produtos/GraficoPreco";
 import { formatarData, formatarMoeda } from "@/lib/formatadores";
 
-export default function CustosProdutosPage() {
+function CustosProdutosPage() {
   const { descricoes } = useItensProduto();
   const { locais } = useObras();
   const searchParams = useSearchParams();
@@ -113,3 +114,5 @@ export default function CustosProdutosPage() {
     </div>
   );
 }
+
+export default emAba(CustosProdutosPage);

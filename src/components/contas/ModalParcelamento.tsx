@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
@@ -46,7 +46,10 @@ export function ModalParcelamento({
       : gerarParcelas(valorTotal, dataVencimentoInicial, quantidade),
   );
 
+  const quantidadeGerada = useRef(quantidade);
   useEffect(() => {
+    if (quantidadeGerada.current === quantidade) return;
+    quantidadeGerada.current = quantidade;
     setParcelas(gerarParcelas(valorTotal, dataVencimentoInicial, quantidade));
     // Regenera as parcelas quando a quantidade muda; edições manuais linha a
     // linha não devem ser sobrescritas por mudanças em valor/data originais.

@@ -1,5 +1,6 @@
 "use client";
 
+import { useConcluirTela } from "@/components/layout/AbasContext";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { CompraDetalhe, DadosExtraidosComprovante, EntradaCompra, SugestaoProduto } from "@/types";
@@ -68,6 +69,7 @@ function itemVazio(): ItemEditavel {
 /** Lançamento da compra, igual para a foto (já preenchido pela leitura) e para o manual: cabeçalho, itens, valores e pagamento. */
 export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = "", origem, avisoLeitura, onCancelar }: CompraFormProps) {
   const router = useRouter();
+  const concluirTela = useConcluirTela();
   const { obras, deposito, criarObra, atualizarObra } = useObras();
   const { fornecedores, criarFornecedor, resolverFornecedor, atualizarFornecedor } = useFornecedores();
   const categoriasCatalogo = useCatalogoCategorias("pagar");
@@ -337,7 +339,10 @@ export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = 
     setErro(null);
     try {
       const id = await gravar();
-      if (id) router.push(`/compras/${id}`);
+      if (id) {
+        concluirTela();
+        router.push(`/compras/${id}`);
+      }
     } catch (e) {
       setErro(mensagemDeErro(e));
     } finally {
@@ -356,9 +361,11 @@ export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = 
       if (!r.ok) {
         setErro(r.mensagem);
         // A compra ficou gravada como rascunho; leva para a página dela para continuar de lá.
+        concluirTela();
         router.replace(`/compras/${id}`);
         return;
       }
+      concluirTela();
       router.push("/compras");
     } catch (e) {
       setErro(mensagemDeErro(e));
@@ -713,7 +720,11 @@ export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = 
             <p className="font-semibold tabular-nums">Total {formatarMoeda(totais.valorTotal)}</p>
             <p className="truncate text-xs text-muted">{pendencias.length > 0 ? `Para efetivar: ${pendencias.join("; ")}.` : "Tudo certo para efetivar."}</p>
           </div>
-          <Button variante="outline" onClick={onCancelar ?? (() => router.push("/compras"))} disabled={ocupado !== null}>
+          <Button variante="outline" onClick={() => {
+            concluirTela();
+            if (onCancelar) onCancelar();
+            else router.push("/compras");
+          }} disabled={ocupado !== null}>
             Cancelar
           </Button>
           <Button variante="outline" onClick={() => void salvar()} disabled={!podeSalvar || ocupado !== null}>

@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import type { StatusPlano } from "@/lib/auth/plano";
 import type { ModuloChave } from "@/lib/auth/modulos";
+import { ProvedorAbas } from "./AbasContext";
+import { BarraAbas, TelasAbertas } from "./AreaDeAbas";
 import { AcessoProvider } from "./AcessoContext";
 import { BarraLateralProvider, ColunaPrincipal } from "./BarraLateralContext";
 import { BottomNav } from "./BottomNav";
@@ -45,6 +47,7 @@ export function ShellWrapper({
     <StatusPlanoProvider status={statusPlano}>
       <AcessoProvider pessoa={{ papel, modulos }}>
         <BarraLateralProvider>
+          <ProvedorAbas>
           <div className="flex min-h-full">
             <Sidebar temGestao={temGestao} admin={admin} />
             <MenuMovel temGestao={temGestao} admin={admin} />
@@ -60,12 +63,15 @@ export function ShellWrapper({
               <FaixaChamadaConfiguracao />
               <TourInicial />
               <Topbar nomeUsuario={nomeUsuario} />
-              <main className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 pb-24 pt-4 has-[[data-tela-larga]]:max-w-[110rem] md:px-8 md:pb-10 md:pt-6">
+              <BarraAbas />
+              <main className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 pb-24 pt-4 has-[>div:not([style*=none])_[data-tela-larga]]:max-w-[110rem] md:px-8 md:pb-10 md:pt-6">
+                <TelasAbertas />
                 {children}
               </main>
               <BottomNav temGestao={temGestao} admin={admin} />
             </ColunaPrincipal>
           </div>
+          </ProvedorAbas>
         </BarraLateralProvider>
       </AcessoProvider>
     </StatusPlanoProvider>

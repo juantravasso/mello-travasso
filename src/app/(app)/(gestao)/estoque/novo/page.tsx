@@ -1,5 +1,6 @@
 "use client";
 
+import { emAba, useConcluirTela } from "@/components/layout/AbasContext";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useEstoque } from "@/hooks/useEstoque";
@@ -10,8 +11,9 @@ import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
 import { PageHeader } from "@/components/layout/PageHeader";
 
-export default function NovoProdutoPage() {
+function NovoProdutoPage() {
   const router = useRouter();
+  const concluirTela = useConcluirTela();
   const { criarProduto } = useEstoque();
   const { somenteLeitura } = useStatusPlano();
   const [nome, setNome] = useState("");
@@ -36,6 +38,7 @@ export default function NovoProdutoPage() {
         estoqueMinimo: estoqueMinimo ? Number(estoqueMinimo) : undefined,
         observacao: observacao.trim() || undefined,
       });
+      concluirTela();
       router.push(`/estoque/${produto.id}`);
     } finally {
       setSalvando(false);
@@ -63,7 +66,10 @@ export default function NovoProdutoPage() {
         />
         <Textarea label="Observação (opcional)" value={observacao} onChange={(e) => setObservacao(e.target.value)} />
         <div className="flex gap-3 pt-2">
-          <Button variante="outline" className="flex-1" onClick={() => router.back()}>
+          <Button variante="outline" className="flex-1" onClick={() => {
+            concluirTela();
+            router.back();
+          }}>
             Cancelar
           </Button>
           <Button className="flex-1" onClick={salvar} disabled={!valido || salvando || somenteLeitura}>
@@ -74,3 +80,5 @@ export default function NovoProdutoPage() {
     </div>
   );
 }
+
+export default emAba(NovoProdutoPage);

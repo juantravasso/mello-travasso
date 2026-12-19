@@ -1,5 +1,6 @@
 "use client";
 
+import { emAba } from "@/components/layout/AbasContext";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { CompraDetalhe } from "@/types";
@@ -12,7 +13,7 @@ import { formatarNumeroCompra } from "@/lib/compras";
 import { mensagemDeErro } from "@/lib/mensagemErroAcao";
 import { comprasRepositorio } from "@/services/data";
 
-export default function CompraPage() {
+function CompraPage() {
   const { id } = useParams<{ id: string }>();
   const { somenteLeitura } = useStatusPlano();
   const [compra, setCompra] = useState<CompraDetalhe | null | undefined>(undefined);
@@ -52,3 +53,5 @@ export default function CompraPage() {
     </div>
   );
 }
+
+export default emAba(CompraPage);

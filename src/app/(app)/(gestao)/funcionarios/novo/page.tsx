@@ -1,5 +1,6 @@
 "use client";
 
+import { emAba, useConcluirTela } from "@/components/layout/AbasContext";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AcessoTemporario, CargoItem } from "@/types";
@@ -24,8 +25,9 @@ import { normalizarUsuarioLogin, sugerirUsuarioLogin } from "@/lib/auth/usuarioL
 
 const VALIDADE_DIAS = 7;
 
-export default function NovoFuncionarioPage() {
+function NovoFuncionarioPage() {
   const router = useRouter();
+  const concluirTela = useConcluirTela();
   const { obras, criarObra, atualizarObra } = useObras();
   const { criarFuncionario } = useFuncionarios();
   const { somenteLeitura } = useStatusPlano();
@@ -99,6 +101,7 @@ export default function NovoFuncionarioPage() {
         return;
       }
       const funcionario = await criarFuncionario(dados);
+      concluirTela();
       router.push(`/funcionarios/${funcionario.id}`);
     } catch (e) {
       setErro(mensagemDeErro(e));
@@ -130,7 +133,10 @@ export default function NovoFuncionarioPage() {
             redefinir o acesso em Configurações.
           </p>
           <EnviarAcessoWhatsapp acesso={acesso} telefone={criado.telefone} />
-          <Button variante="outline" onClick={() => router.push(`/funcionarios/${criado.funcionarioId}`)}>Ir para a ficha do funcionário</Button>
+          <Button variante="outline" onClick={() => {
+            concluirTela();
+            router.push(`/funcionarios/${criado.funcionarioId}`);
+          }}>Ir para a ficha do funcionário</Button>
         </Card>
       </div>
     );
@@ -221,7 +227,10 @@ export default function NovoFuncionarioPage() {
           </p>
         )}
         <div className="flex gap-3 pt-2">
-          <Button variante="outline" className="flex-1" onClick={() => router.back()}>
+          <Button variante="outline" className="flex-1" onClick={() => {
+            concluirTela();
+            router.back();
+          }}>
             Cancelar
           </Button>
           <Button className="flex-1" onClick={salvar} disabled={!valido || !acessoValido || salvando || somenteLeitura}>
@@ -232,3 +241,5 @@ export default function NovoFuncionarioPage() {
     </div>
   );
 }
+
+export default emAba(NovoFuncionarioPage);

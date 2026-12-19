@@ -92,8 +92,11 @@ export function ConfirmacaoExtracao({
   const [modalParcelamentoAberto, setModalParcelamentoAberto] = useState(false);
   const [resolvendoFornecedor, setResolvendoFornecedor] = useState(false);
 
+  // Uma vez por leitura: voltar à aba roda o efeito de novo e apagaria as correções feitas à mão.
+  const leituraAplicada = useRef<typeof dadosExtraidos | null>(null);
   useEffect(() => {
-    if (!dadosExtraidos) return;
+    if (!dadosExtraidos || leituraAplicada.current === dadosExtraidos) return;
+    leituraAplicada.current = dadosExtraidos;
     setTipoDocumento(dadosExtraidos.tipoDocumento);
     if (dadosExtraidos.valor !== undefined) setValor(String(dadosExtraidos.valor));
     if (dadosExtraidos.data) setData(dadosExtraidos.data);
@@ -131,21 +134,14 @@ export function ConfirmacaoExtracao({
     if (!dadosExtraidos.favorecido && !dadosExtraidos.cnpjFavorecido) return;
     dadosJaResolvidosRef.current = dadosExtraidos;
 
-    let cancelado = false;
+    // Sem cancelar ao esconder a aba: a busca termina e o resultado continua valendo quando a pessoa voltar.
     setResolvendoFornecedor(true);
     resolverFornecedor(dadosExtraidos.favorecido ?? "", dadosExtraidos.cnpjFavorecido)
       .then((resolvido) => {
-        if (cancelado) return;
         setFornecedorId(resolvido.id);
         setFavorecido(resolvido.nome);
       })
-      .finally(() => {
-        if (!cancelado) setResolvendoFornecedor(false);
-      });
-
-    return () => {
-      cancelado = true;
-    };
+      .finally(() => setResolvendoFornecedor(false));
   }, [dadosExtraidos, resolverFornecedor]);
 
   function atualizarItem(indice: number, campo: keyof ItemNotaFiscalEditavel, valor: string) {

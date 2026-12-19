@@ -1,5 +1,6 @@
 "use client";
 
+import { emAba, useConcluirTela } from "@/components/layout/AbasContext";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { StatusObra } from "@/types";
@@ -12,8 +13,9 @@ import { Select } from "@/components/ui/Select";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { hojeISO } from "@/lib/formatadores";
 
-export default function NovaObraPage() {
+function NovaObraPage() {
   const router = useRouter();
+  const concluirTela = useConcluirTela();
   const { criarObra } = useObras();
   const { somenteLeitura } = useStatusPlano();
   const [nome, setNome] = useState("");
@@ -38,6 +40,7 @@ export default function NovaObraPage() {
         dataInicio,
         orcamentoPrevisto: orcamentoPrevisto ? Number(orcamentoPrevisto) : undefined,
       });
+      concluirTela();
       router.push(`/obras/${obra.id}`);
     } finally {
       setSalvando(false);
@@ -69,7 +72,10 @@ export default function NovaObraPage() {
           onChange={(e) => setOrcamentoPrevisto(e.target.value)}
         />
         <div className="flex gap-3 pt-2">
-          <Button variante="outline" className="flex-1" onClick={() => router.back()}>
+          <Button variante="outline" className="flex-1" onClick={() => {
+            concluirTela();
+            router.back();
+          }}>
             Cancelar
           </Button>
           <Button className="flex-1" onClick={salvar} disabled={!valido || salvando || somenteLeitura}>
@@ -80,3 +86,5 @@ export default function NovaObraPage() {
     </div>
   );
 }
+
+export default emAba(NovaObraPage);

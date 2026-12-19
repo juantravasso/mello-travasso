@@ -1,5 +1,6 @@
 "use client";
 
+import { emAba } from "@/components/layout/AbasContext";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -29,7 +30,7 @@ function inicioPadrao(): string {
   return d.toISOString().slice(0, 10);
 }
 
-export default function ComprasPage() {
+function ComprasPage() {
   const { somenteLeitura } = useStatusPlano();
   const aviso = useSearchParams().get("aviso");
   const [busca, setBusca] = useState("");
@@ -187,3 +188,5 @@ function Resumo({ rotulo, valor }: { rotulo: string; valor: string }) {
     </div>
   );
 }
+
+export default emAba(ComprasPage);

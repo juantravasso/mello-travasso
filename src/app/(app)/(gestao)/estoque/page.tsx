@@ -1,12 +1,13 @@
 "use client";
 
+import { emAba } from "@/components/layout/AbasContext";
 import Link from "next/link";
 import { useEstoque } from "@/hooks/useEstoque";
 import { EstoqueLista } from "@/components/estoque/EstoqueLista";
 import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/layout/PageHeader";
 
-export default function EstoquePage() {
+function EstoquePage() {
   const { produtos, carregando } = useEstoque();
 
   return (
@@ -30,3 +31,5 @@ export default function EstoquePage() {
     </div>
   );
 }
+
+export default emAba(EstoquePage);

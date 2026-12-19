@@ -1,5 +1,6 @@
 "use client";
 
+import { emAba } from "@/components/layout/AbasContext";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { ContaFinanceira, Obra } from "@/types";
@@ -27,7 +28,7 @@ import {
   variacaoPercentual,
 } from "@/lib/dashboardMetrics";
 
-export default function DashboardPage() {
+function DashboardPage() {
   const [obras, setObras] = useState<Obra[]>([]);
   const [contas, setContas] = useState<ContaFinanceira[]>([]);
   const [transferidos, setTransferidos] = useState<Record<string, number>>({});
@@ -132,3 +133,5 @@ export default function DashboardPage() {
     </div>
   );
 }
+
+export default emAba(DashboardPage);

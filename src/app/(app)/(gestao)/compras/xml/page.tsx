@@ -1,5 +1,6 @@
 "use client";
 
+import { emAba } from "@/components/layout/AbasContext";
 import { useRef, useState } from "react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { useStatusPlano } from "@/components/layout/StatusPlanoContext";
@@ -10,7 +11,7 @@ import { lerNfe, type DadosNfe } from "@/lib/nfe/lerNfe";
 import { ErroXml } from "@/lib/nfe/xml";
 
 /** Importa o XML da nota fiscal: lê no próprio navegador, abre a compra já preenchida e deixa o usuário conferir antes de efetivar. */
-export default function ImportarXmlPage() {
+function ImportarXmlPage() {
   const { somenteLeitura } = useStatusPlano();
   const entrada = useRef<HTMLInputElement>(null);
   const [nfe, setNfe] = useState<DadosNfe | null>(null);
@@ -60,3 +61,5 @@ export default function ImportarXmlPage() {
     </div>
   );
 }
+
+export default emAba(ImportarXmlPage);

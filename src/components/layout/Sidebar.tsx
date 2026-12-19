@@ -9,7 +9,7 @@ import { useFavoritos } from "@/hooks/useFavoritos";
 import { useBarraLateral } from "./BarraLateralContext";
 import { IconeEstrela, IconeMenu } from "./icones";
 import { Logo } from "./Logo";
-import { itemAtivo, TITULO_GRUPO, type GrupoNavegacao, type ItemNavegacao } from "./navegacao";
+import { itemAtivo, secaoDoItem, type GrupoNavegacao, type ItemNavegacao } from "./navegacao";
 import { ResumoPlano } from "./ResumoPlano";
 import { useItensNavegacao } from "./useItensNavegacao";
 
@@ -99,14 +99,15 @@ export function Sidebar({ temGestao, admin }: { temGestao: boolean; admin: boole
         )}
         <ul className="flex flex-col gap-1">
           {corpo.map((item, indice) => {
-            const novoGrupo = indice === 0 || corpo[indice - 1]?.grupo !== item.grupo;
+            const anterior = corpo[indice - 1];
+            const novoGrupo = !anterior || secaoDoItem(anterior) !== secaoDoItem(item);
             const bloqueado = item.gestao && !temGestao;
             const ativo = itemAtivo(item, pathname);
             return (
               <Fragment key={item.href}>
                 {novoGrupo &&
                   (expandida ? (
-                    <li className="px-3 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-widest text-muted first:pt-0">{TITULO_GRUPO[item.grupo]}</li>
+                    <li className="px-3 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-widest text-muted first:pt-0">{secaoDoItem(item)}</li>
                   ) : (
                     indice > 0 && <li role="separator" className="mx-2 my-2 border-t border-border" />
                   ))}

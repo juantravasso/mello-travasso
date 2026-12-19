@@ -9,7 +9,7 @@ import { useFavoritos } from "@/hooks/useFavoritos";
 import { useBarraLateral } from "./BarraLateralContext";
 import { IconeEstrela, IconeFechar } from "./icones";
 import { Logo } from "./Logo";
-import { itemAtivo, TITULO_GRUPO, type GrupoNavegacao } from "./navegacao";
+import { agruparPorSecao, itemAtivo, type GrupoNavegacao } from "./navegacao";
 import { ResumoPlano } from "./ResumoPlano";
 import { useItensNavegacao } from "./useItensNavegacao";
 
@@ -71,12 +71,10 @@ export function MenuMovel({ temGestao, admin }: { temGestao: boolean; admin: boo
             </p>
           )}
 
-          {ORDEM_GRUPOS.map((grupo) => {
-            const doGrupo = itens.filter((i) => i.grupo === grupo);
-            if (doGrupo.length === 0) return null;
+          {agruparPorSecao(ORDEM_GRUPOS.flatMap((grupo) => itens.filter((i) => i.grupo === grupo))).map(({ titulo, itens: doGrupo }) => {
             return (
-              <section key={grupo} aria-label={TITULO_GRUPO[grupo]} className="mb-3">
-                <h2 className="px-1 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-widest text-muted">{TITULO_GRUPO[grupo]}</h2>
+              <section key={titulo} aria-label={titulo} className="mb-3">
+                <h2 className="px-1 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-widest text-muted">{titulo}</h2>
                 <ul className="flex flex-col gap-0.5">
                   {doGrupo.map((item) => {
                     const ativo = itemAtivo(item, pathname);

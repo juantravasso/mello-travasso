@@ -1,5 +1,6 @@
 "use client";
 
+import { emAba } from "@/components/layout/AbasContext";
 import { useState } from "react";
 import Link from "next/link";
 import { ObrasLista } from "@/components/obras/ObrasLista";
@@ -35,7 +36,7 @@ const rotulosNovo: Record<"obras" | "funcionarios", string> = {
   funcionarios: "+ Novo funcionário",
 };
 
-export default function CadastroPage() {
+function CadastroPage() {
   const [escolhida, setAba] = useState<Aba>("obras");
   const { somenteLeitura } = useStatusPlano();
   const { pode } = useAcesso();
@@ -82,3 +83,5 @@ export default function CadastroPage() {
     </div>
   );
 }
+
+export default emAba(CadastroPage);

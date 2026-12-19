@@ -1,5 +1,6 @@
 "use client";
 
+import { emAba } from "@/components/layout/AbasContext";
 import Link from "next/link";
 import { useState } from "react";
 import { ConvitesFuncionario } from "@/components/funcionarios/ConvitesFuncionario";
@@ -8,7 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { useStatusPlano } from "@/components/layout/StatusPlanoContext";
 
-export default function FuncionariosPage() {
+function FuncionariosPage() {
   const { somenteLeitura } = useStatusPlano();
   // Aprovar um cadastro cria um funcionário: a troca da chave refaz a lista logo abaixo.
   const [versao, setVersao] = useState(0);
@@ -29,3 +30,5 @@ export default function FuncionariosPage() {
     </div>
   );
 }
+
+export default emAba(FuncionariosPage);

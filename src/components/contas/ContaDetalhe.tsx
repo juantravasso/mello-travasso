@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { useCatalogoCategorias, useCatalogoFormasPagamento } from "@/hooks/useCatalogo";
 import { useConta } from "@/hooks/useConta";
@@ -46,8 +46,11 @@ export function ContaDetalhe({ contaId }: { contaId: string }) {
   const [observacao, setObservacao] = useState("");
   const [salvandoEdicao, setSalvandoEdicao] = useState(false);
 
+  // A aba escondida roda os efeitos de novo ao voltar: preencher outra vez apagaria o que estava sendo editado.
+  const contaPreenchida = useRef<string | null>(null);
   useEffect(() => {
-    if (!conta || conta.status !== "em_aberto") return;
+    if (!conta || conta.status !== "em_aberto" || contaPreenchida.current === conta.id) return;
+    contaPreenchida.current = conta.id;
     setValor(String(conta.valor));
     setDescricao(conta.descricao);
     setFavorecido(conta.favorecidoOuCliente);

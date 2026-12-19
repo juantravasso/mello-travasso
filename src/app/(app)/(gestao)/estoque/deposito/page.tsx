@@ -1,11 +1,12 @@
 "use client";
 
+import { emAba } from "@/components/layout/AbasContext";
 import Link from "next/link";
 import { DepositoVisao } from "@/components/estoque/DepositoVisao";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/Button";
 
-export default function DepositoPage() {
+function DepositoPage() {
   return (
     <div className="animar-entrada">
       <PageHeader
@@ -22,3 +23,5 @@ export default function DepositoPage() {
     </div>
   );
 }
+
+export default emAba(DepositoPage);

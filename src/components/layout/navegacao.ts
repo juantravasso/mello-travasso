@@ -26,6 +26,10 @@ import {
 
 export type GrupoNavegacao = "profissionais" | "gestao" | "conta" | "admin";
 
+/** Categorias dos módulos de gestão, na ordem do menu (as do ERP de referência, mais "Geral"). */
+export const CATEGORIAS_GESTAO = ["Geral", "Projetos", "Financeiro", "Compras", "Produtos e estoque", "Gestão"] as const;
+export type CategoriaGestao = (typeof CATEGORIAS_GESTAO)[number];
+
 export interface ItemNavegacao {
   href: string;
   rotulo: string;
@@ -33,6 +37,8 @@ export interface ItemNavegacao {
   rotuloCurto: string;
   Icone: typeof IconeDashboard;
   grupo: GrupoNavegacao;
+  /** Só nos itens do grupo "gestao". */
+  categoria?: CategoriaGestao;
   /** Módulo de gestão: sem o plano de gestão fica apagado e leva à apresentação. */
   gestao?: boolean;
   /** Outras rotas que contam como "estou nesta aba". */
@@ -52,22 +58,39 @@ export const ITENS_NAVEGACAO: readonly ItemNavegacao[] = [
   { href: "/feed", rotulo: "Comunidade", rotuloCurto: "Comunidade", Icone: IconeComentar, grupo: "profissionais", destaque: true },
   { href: "/rede", rotulo: "Encontrar profissionais", rotuloCurto: "Buscar", Icone: IconeBusca, grupo: "profissionais", destaque: true },
   { href: "/minha-rede", rotulo: "Minha rede", rotuloCurto: "Minha rede", Icone: IconeRede, grupo: "profissionais" },
-  { href: "/dashboard", rotulo: "Painel principal", rotuloCurto: "Início", Icone: IconeDashboard, grupo: "gestao", gestao: true },
-  { href: "/calendario", rotulo: "Calendário", rotuloCurto: "Agenda", Icone: IconeCalendario, grupo: "gestao", gestao: true },
-  { href: "/capturar", rotulo: "Captura de documentos", rotuloCurto: "Capturar", Icone: IconeCamera, grupo: "gestao", gestao: true },
-  { href: "/compras", rotulo: "Compras", rotuloCurto: "Compras", Icone: IconeCompras, grupo: "gestao", gestao: true },
-  { href: "/contas-a-pagar", rotulo: "Contas a pagar", rotuloCurto: "A Pagar", Icone: IconeSaida, grupo: "gestao", gestao: true },
-  { href: "/contas-a-receber", rotulo: "Contas a receber", rotuloCurto: "A Receber", Icone: IconeEntrada, grupo: "gestao", gestao: true },
-  { href: "/obras", rotulo: "Projetos", rotuloCurto: "Projetos", Icone: IconeObra, grupo: "gestao", gestao: true },
-  { href: "/estoque", rotulo: "Estoque", rotuloCurto: "Estoque", Icone: IconeCaixa, grupo: "gestao", gestao: true, tambem: ["/custos-produtos"] },
-  { href: "/funcionarios", rotulo: "Funcionários", rotuloCurto: "Equipe", Icone: IconePessoas, grupo: "gestao", gestao: true },
-  { href: "/clientes", rotulo: "Clientes", rotuloCurto: "Clientes", Icone: IconeCliente, grupo: "gestao", gestao: true },
-  { href: "/fornecedores", rotulo: "Fornecedores", rotuloCurto: "Fornec.", Icone: IconeFornecedor, grupo: "gestao", gestao: true },
+  { href: "/dashboard", rotulo: "Painel principal", rotuloCurto: "Início", Icone: IconeDashboard, grupo: "gestao", gestao: true, categoria: "Geral" },
+  { href: "/calendario", rotulo: "Calendário", rotuloCurto: "Agenda", Icone: IconeCalendario, grupo: "gestao", gestao: true, categoria: "Geral" },
+  { href: "/capturar", rotulo: "Captura de documentos", rotuloCurto: "Capturar", Icone: IconeCamera, grupo: "gestao", gestao: true, categoria: "Geral" },
+  { href: "/obras", rotulo: "Projetos", rotuloCurto: "Projetos", Icone: IconeObra, grupo: "gestao", gestao: true, categoria: "Projetos" },
+  { href: "/clientes", rotulo: "Clientes", rotuloCurto: "Clientes", Icone: IconeCliente, grupo: "gestao", gestao: true, categoria: "Projetos" },
+  { href: "/contas-a-pagar", rotulo: "Contas a pagar", rotuloCurto: "A Pagar", Icone: IconeSaida, grupo: "gestao", gestao: true, categoria: "Financeiro" },
+  { href: "/contas-a-receber", rotulo: "Contas a receber", rotuloCurto: "A Receber", Icone: IconeEntrada, grupo: "gestao", gestao: true, categoria: "Financeiro" },
+  { href: "/compras", rotulo: "Compras", rotuloCurto: "Compras", Icone: IconeCompras, grupo: "gestao", gestao: true, categoria: "Compras" },
+  { href: "/fornecedores", rotulo: "Fornecedores", rotuloCurto: "Fornec.", Icone: IconeFornecedor, grupo: "gestao", gestao: true, categoria: "Compras" },
+  { href: "/estoque", rotulo: "Estoque", rotuloCurto: "Estoque", Icone: IconeCaixa, grupo: "gestao", gestao: true, categoria: "Produtos e estoque", tambem: ["/custos-produtos"] },
+  { href: "/funcionarios", rotulo: "Funcionários", rotuloCurto: "Equipe", Icone: IconePessoas, grupo: "gestao", gestao: true, categoria: "Gestão" },
   { href: "/planos", rotulo: "Planos e valores", rotuloCurto: "Planos", Icone: IconeEtiqueta, grupo: "conta" },
   { href: "/ajuda", rotulo: "Ajuda e tutoriais", rotuloCurto: "Ajuda", Icone: IconeAjuda, grupo: "conta" },
   { href: "/configuracoes", rotulo: "Configurações", rotuloCurto: "Ajustes", Icone: IconeConfig, grupo: "conta" },
   { href: "/admin", rotulo: "Administração", rotuloCurto: "Admin", Icone: IconeEscudo, grupo: "admin" },
 ];
+
+/** Título da seção a que o item pertence: a categoria na gestão, o nome do grupo no resto. */
+export function secaoDoItem(item: Pick<ItemNavegacao, "grupo" | "categoria">): string {
+  return item.categoria ?? TITULO_GRUPO[item.grupo];
+}
+
+/** Itens agrupados por seção, na ordem em que aparecem na lista (sem seção vazia). */
+export function agruparPorSecao<T extends Pick<ItemNavegacao, "grupo" | "categoria">>(itens: readonly T[]): { titulo: string; itens: T[] }[] {
+  const secoes: { titulo: string; itens: T[] }[] = [];
+  for (const item of itens) {
+    const titulo = secaoDoItem(item);
+    const secao = secoes.find((x) => x.titulo === titulo);
+    if (secao) secao.itens.push(item);
+    else secoes.push({ titulo, itens: [item] });
+  }
+  return secoes;
+}
 
 /** A rota atual pertence a este item? (a própria rota, as de dentro dela e as listadas em `tambem`) */
 export function itemAtivo(item: Pick<ItemNavegacao, "href" | "tambem">, pathname: string): boolean {

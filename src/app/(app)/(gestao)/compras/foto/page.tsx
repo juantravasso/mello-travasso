@@ -1,5 +1,6 @@
 "use client";
 
+import { emAba } from "@/components/layout/AbasContext";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { DadosExtraidosComprovante } from "@/types";
@@ -12,7 +13,7 @@ import { extrairDadosDoComprovante } from "@/services/ai/reciboReader";
 import { blobParaDataUrl } from "@/lib/imagem";
 
 /** Compra por foto da nota: a IA lê o documento, o formulário vem preenchido e os itens já tentam se identificar sozinhos. */
-export default function CompraPorFotoPage() {
+function CompraPorFotoPage() {
   const router = useRouter();
   const { somenteLeitura } = useStatusPlano();
   const [foto, setFoto] = useState<string | null>(null);
@@ -51,3 +52,5 @@ export default function CompraPorFotoPage() {
     </div>
   );
 }
+
+export default emAba(CompraPorFotoPage);

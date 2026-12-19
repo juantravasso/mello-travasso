@@ -1,12 +1,21 @@
+import { Aba } from "@/components/layout/AbasContext";
 import { ContaDetalhe } from "@/components/contas/ContaDetalhe";
 import { PageHeader } from "@/components/layout/PageHeader";
 
-export default async function ContaAPagarDetalhePage({ params }: { params: Promise<{ id: string }> }) {
+async function ContaAPagarDetalhePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   return (
     <div className="mx-auto max-w-xl animar-entrada">
       <PageHeader titulo="Conta a pagar" />
       <ContaDetalhe contaId={id} />
     </div>
+  );
+}
+
+export default function Pagina(props: { params: Promise<{ id: string }> }) {
+  return (
+    <Aba>
+      <ContaAPagarDetalhePage {...props} />
+    </Aba>
   );
 }

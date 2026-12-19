@@ -1,5 +1,6 @@
 "use client";
 
+import { emAba, useConcluirTela } from "@/components/layout/AbasContext";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { DadosExtraidosComprovante } from "@/types";
@@ -17,8 +18,9 @@ import { blobParaDataUrl } from "@/lib/imagem";
 
 type Etapa = "captura" | "revisao";
 
-export default function PaginaCaptura() {
+function PaginaCaptura() {
   const router = useRouter();
+  const concluirTela = useConcluirTela();
   const { somenteLeitura } = useStatusPlano();
   const [etapa, setEtapa] = useState<Etapa>("captura");
   const [previewUrl, setPreviewUrl] = useState<string>("");
@@ -87,6 +89,7 @@ export default function PaginaCaptura() {
         setErroAoSalvar(resultado.mensagem);
         return;
       }
+      concluirTela();
       router.push("/contas-a-pagar");
     } finally {
       setEnviando(false);
@@ -157,3 +160,5 @@ export default function PaginaCaptura() {
     </div>
   );
 }
+
+export default emAba(PaginaCaptura);

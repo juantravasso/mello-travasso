@@ -10,6 +10,7 @@ import { ModalBaixaEmLote } from "@/components/contas/ModalBaixaEmLote";
 import { TelaModulo } from "@/components/erp/TelaModulo";
 import { ThOrdenavel } from "@/components/erp/ThOrdenavel";
 import { useStatusPlano } from "@/components/layout/StatusPlanoContext";
+import { PrecisaCompletarBadge } from "@/components/ui/PrecisaCompletarBadge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
@@ -21,6 +22,7 @@ import { useContas } from "@/hooks/useContas";
 import { useCursorTabela } from "@/hooks/useCursorTabela";
 import { useObras } from "@/hooks/useObras";
 import { useSelecaoContas } from "@/hooks/useSelecaoContas";
+import { lancadoPor } from "@/lib/autoria";
 import { estaVencida, filtrarEOrdenar, filtrosIniciais, origemDaConta, totalEmAberto, type ChaveOrdem, type FiltrosLista, type NomesDaLista, type SituacaoFiltro } from "@/lib/erp/listaContas";
 import { formatarData, formatarMoeda, hojeISO } from "@/lib/formatadores";
 import type { ContaFinanceira, TipoConta } from "@/types";
@@ -247,13 +249,11 @@ export function TelaContas({ tipo }: { tipo: TipoConta }) {
                 {th(pagar ? "Para" : "De", "titular")}
                 {th("Descrição", "descricao")}
                 {th("Projeto", "projeto")}
-                {th("Parcela", "parcela")}
                 {th("Conta", "categoria")}
-                {th("Forma", "forma")}
                 {th("Valor", "valor", "direita")}
                 {th(pagar ? "Pago em" : "Recebido em", "baixa")}
                 <th className="px-1.5 py-2 text-left font-semibold">Situação</th>
-                <th className="px-1.5 py-2" />
+                <th className="sticky right-0 bg-surface-2 px-1.5 py-2" />
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -279,21 +279,23 @@ export function TelaContas({ tipo }: { tipo: TipoConta }) {
                     <td className="min-w-32 px-1.5 py-2 font-semibold">{c.favorecidoOuCliente}</td>
                     <td className="max-w-56 px-1.5 py-2" title={c.descricao}>
                       <span className="block truncate">{c.descricao}</span>
-                      <span className="block text-xs text-muted">{origemDaConta(c)}</span>
+                      <span className="block truncate text-xs text-muted">{[c.parcela && `Parcela ${c.parcela.numero}/${c.parcela.totalParcelas}`, origemDaConta(c), lancadoPor(c)].filter(Boolean).join(" · ")}</span>
                     </td>
                     <td className="max-w-40 truncate px-1.5 py-2 text-muted">
                       {nomes.projeto(c) || "—"}
                       {c.rateios && c.rateios.length > 1 ? ` +${c.rateios.length - 1}` : ""}
                     </td>
-                    <td className="whitespace-nowrap px-1.5 py-2 tabular-nums">{c.parcela ? `${c.parcela.numero}/${c.parcela.totalParcelas}` : "—"}</td>
-                    <td className="max-w-44 truncate px-1.5 py-2 text-muted">{nomes.categoria(c) || "—"}</td>
-                    <td className="whitespace-nowrap px-1.5 py-2">{nomes.forma(c) || "—"}</td>
+                    <td className="max-w-40 px-1.5 py-2 text-muted" title={nomes.categoria(c)}>
+                      <span className="block truncate">{nomes.categoria(c) || "—"}</span>
+                      {c.formaPagamento && <span className="block truncate text-xs">{nomes.forma(c)}</span>}
+                    </td>
                     <td className="whitespace-nowrap px-1.5 py-2 text-right font-bold tabular-nums">{formatarMoeda(c.valor)}</td>
                     <td className="whitespace-nowrap px-1.5 py-2 tabular-nums">{c.dataBaixa ? formatarData(c.dataBaixa) : "—"}</td>
                     <td className="px-1.5 py-2">
                       {vencida ? <span className="font-semibold text-danger">Vencida</span> : <StatusContaBadge status={c.status} tipo={c.tipo} />}
+                      {c.precisaCompletarCadastro && <PrecisaCompletarBadge />}
                     </td>
-                    <td className="whitespace-nowrap px-1.5 py-2 text-right">
+                    <td className="sticky right-0 whitespace-nowrap bg-card px-1.5 py-2 text-right shadow-[-8px_0_8px_-8px_rgb(0_0_0/0.15)]">
                       {c.status === "em_aberto" && !somenteLeitura && (
                         <Button tamanho="sm" variante="outline" onClick={() => setBaixando([c])}>
                           {pagar ? "Pagar" : "Receber"}
@@ -308,7 +310,7 @@ export function TelaContas({ tipo }: { tipo: TipoConta }) {
               })}
               {visiveis.length === 0 && (
                 <tr>
-                  <td colSpan={12} className="px-3 py-6 text-center text-muted">
+                  <td colSpan={10} className="px-3 py-6 text-center text-muted">
                     Nenhuma conta com esses filtros.
                   </td>
                 </tr>

@@ -75,7 +75,7 @@ interface CompraRegistrada {
 }
 
 /** Última compra de cada produto (itens de contas não canceladas), do mais recente para o mais antigo. */
-async function ultimasCompras(
+export async function ultimasCompras(
   tx: Prisma.TransactionClient | typeof prisma,
   empresaId: string,
   produtoIds: string[],

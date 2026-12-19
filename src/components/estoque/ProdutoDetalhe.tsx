@@ -8,18 +8,21 @@ import { useStatusPlano } from "@/components/layout/StatusPlanoContext";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { Modal } from "@/components/ui/Modal";
+import { FormularioProduto } from "@/components/produtos/FormularioProduto";
 import { HistoricoMovimentos } from "./HistoricoMovimentos";
 import { ModalMovimento } from "./ModalMovimento";
 
 export function ProdutoDetalhe({ produtoId }: { produtoId: string }) {
-  const { produto, movimentos, carregando, registrarMovimento } = useProduto(produtoId);
+  const { produto, movimentos, carregando, registrarMovimento, recarregar } = useProduto(produtoId);
+  const [editando, setEditando] = useState(false);
   const { locais } = useObras();
   const { somenteLeitura } = useStatusPlano();
   const [modalAberto, setModalAberto] = useState(false);
 
   const obraPorId = useMemo(() => new Map(locais.map((o) => [o.id, o])), [locais]);
 
-  if (carregando) return <p className="text-sm text-muted">Carregando…</p>;
+  if (carregando && !produto) return <p className="text-sm text-muted">Carregando…</p>;
   if (!produto) return <p className="text-sm text-danger">Produto não encontrado.</p>;
 
   const abaixoDoMinimo = produto.estoqueMinimo != null && produto.saldoTotal < produto.estoqueMinimo;
@@ -52,6 +55,9 @@ export function ProdutoDetalhe({ produtoId }: { produtoId: string }) {
         >
           Ver histórico de preço
         </Link>
+        <Button variante="outline" onClick={() => setEditando(true)} disabled={somenteLeitura}>
+          Editar cadastro
+        </Button>
       </Card>
 
       <Card className="flex flex-col gap-3">
@@ -79,6 +85,20 @@ export function ProdutoDetalhe({ produtoId }: { produtoId: string }) {
       </Card>
 
       <HistoricoMovimentos movimentos={movimentos} obraPorId={obraPorId} unidade={produto.unidade} />
+
+      {editando && (
+        <Modal titulo="Editar produto" tamanho="lg" onFechar={() => setEditando(false)}>
+          <FormularioProduto
+            produto={produto}
+            somenteLeitura={somenteLeitura}
+            aoCancelar={() => setEditando(false)}
+            aoSalvar={() => {
+              setEditando(false);
+              void recarregar();
+            }}
+          />
+        </Modal>
+      )}
 
       {modalAberto && (
         <ModalMovimento

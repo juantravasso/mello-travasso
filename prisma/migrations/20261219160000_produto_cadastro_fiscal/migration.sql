@@ -1,0 +1,22 @@
+-- Só acrescenta colunas: o código já publicado continua funcionando.
+ALTER TABLE "Produto"
+  ADD COLUMN "referencia" TEXT,
+  ADD COLUMN "tipo" TEXT,
+  ADD COLUMN "marca" TEXT,
+  ADD COLUMN "setor" TEXT,
+  ADD COLUMN "ativo" BOOLEAN NOT NULL DEFAULT true,
+  ADD COLUMN "codigosBarrasExtras" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+  ADD COLUMN "precoVendaCentavos" BIGINT,
+  ADD COLUMN "margemBp" INTEGER,
+  ADD COLUMN "ncm" TEXT,
+  ADD COLUMN "cest" TEXT,
+  ADD COLUMN "origem" INTEGER,
+  ADD COLUMN "cfop" TEXT,
+  ADD COLUMN "cstIcms" TEXT,
+  ADD COLUMN "icmsBp" INTEGER,
+  ADD COLUMN "cstPis" TEXT,
+  ADD COLUMN "pisBp" INTEGER,
+  ADD COLUMN "cstCofins" TEXT,
+  ADD COLUMN "cofinsBp" INTEGER,
+  ADD COLUMN "cstIpi" TEXT,
+  ADD COLUMN "ipiBp" INTEGER;

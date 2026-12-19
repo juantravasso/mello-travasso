@@ -8,7 +8,9 @@ import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/layout/PageHeader";
 
 function EstoquePage() {
-  const { produtos, carregando } = useEstoque();
+  const { produtos: todos, carregando } = useEstoque();
+  // Produto inativo só continua no estoque enquanto ainda houver saldo.
+  const produtos = todos.filter((p) => p.ativo || p.saldoTotal !== 0);
 
   return (
     <div className="animar-entrada">

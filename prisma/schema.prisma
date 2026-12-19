@@ -737,6 +737,30 @@ model Produto {
   compraItems     CompraItem[]
   vinculoProdutos VinculoProduto[]
 
+  // Cadastro (como no ERP de referência)
+  referencia         String?
+  tipo               String?
+  marca              String?
+  setor              String?
+  ativo              Boolean  @default(true)
+  codigosBarrasExtras String[] @default([])
+  // Preço cobrado do cliente pelo material nos orçamentos de serviço
+  precoVendaCentavos BigInt?
+  margemBp           Int?
+  // Fiscais (usados nas notas de devolução). Alíquotas em centésimos de porcento.
+  ncm                String?
+  cest               String?
+  origem             Int?
+  cfop               String?
+  cstIcms            String?
+  icmsBp             Int?
+  cstPis             String?
+  pisBp              Int?
+  cstCofins          String?
+  cofinsBp           Int?
+  cstIpi             String?
+  ipiBp              Int?
+
   @@unique([empresaId, sku])
   @@unique([empresaId, codigoBarras])
   @@index([empresaId])

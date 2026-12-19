@@ -67,6 +67,7 @@ export const ITENS_NAVEGACAO: readonly ItemNavegacao[] = [
   { href: "/contas-a-receber", rotulo: "Contas a receber", rotuloCurto: "A Receber", Icone: IconeEntrada, grupo: "gestao", gestao: true, categoria: "Financeiro" },
   { href: "/compras", rotulo: "Compras", rotuloCurto: "Compras", Icone: IconeCompras, grupo: "gestao", gestao: true, categoria: "Compras" },
   { href: "/fornecedores", rotulo: "Fornecedores", rotuloCurto: "Fornec.", Icone: IconeFornecedor, grupo: "gestao", gestao: true, categoria: "Compras" },
+  { href: "/produtos", rotulo: "Produtos", rotuloCurto: "Produtos", Icone: IconeEtiqueta, grupo: "gestao", gestao: true, categoria: "Produtos e estoque" },
   { href: "/estoque", rotulo: "Estoque", rotuloCurto: "Estoque", Icone: IconeCaixa, grupo: "gestao", gestao: true, categoria: "Produtos e estoque", tambem: ["/custos-produtos"] },
   { href: "/funcionarios", rotulo: "Funcionários", rotuloCurto: "Equipe", Icone: IconePessoas, grupo: "gestao", gestao: true, categoria: "Gestão" },
   { href: "/planos", rotulo: "Planos e valores", rotuloCurto: "Planos", Icone: IconeEtiqueta, grupo: "conta" },

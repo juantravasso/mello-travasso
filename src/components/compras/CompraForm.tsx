@@ -583,7 +583,7 @@ export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = 
                 <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
                   <Select label="Produto do meu estoque" value={item.produtoId ?? ""} onChange={(e) => vincularProduto(indice, e.target.value || undefined)}>
                     <option value="">Nenhum (escolha ou cadastre)</option>
-                    {produtos.map((p) => (
+                    {produtos.filter((p) => p.ativo || p.id === item.produtoId).map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.unidade ? `${p.nome} (${p.unidade})` : p.nome}
                       </option>
@@ -747,7 +747,7 @@ export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = 
             fatorConversao: numero(i.fatorConversao) > 0 ? numero(i.fatorConversao) : 1,
             produtoId: i.produtoId,
           }))}
-          produtos={produtos}
+          produtos={produtos.filter((p) => p.ativo || itens.some((i) => i.produtoId === p.id))}
           sugestoes={sugestoes}
           onIdentificar={identificar}
           onCriarProduto={async (nome, unidade) => {

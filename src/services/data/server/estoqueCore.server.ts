@@ -1,4 +1,6 @@
 import "server-only";
+import type { Produto as ProdutoDoBanco } from "@prisma/client";
+import { deCentavosOpcional } from "@/lib/centavos";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { normalizarDescricao } from "@/lib/normalizarTexto";
@@ -32,29 +34,41 @@ export class SaldoDivergenteError extends Error {
   }
 }
 
-export function paraProduto(registro: {
-  id: string;
-  nome: string;
-  sku: string | null;
-  categoria: string | null;
-  unidade: string | null;
-  custoMedio: number | null;
-  estoqueMinimo: number | null;
-  observacao: string | null;
-  criadoEm: string;
-  atualizadoEm: string;
-}): Produto {
+export function paraProduto(r: ProdutoDoBanco): Produto {
+  const texto = (v: string | null) => v ?? undefined;
+  const porcento = (bp: number | null) => (bp === null ? undefined : bp / 100);
   return {
-    id: registro.id,
-    nome: registro.nome,
-    sku: registro.sku ?? undefined,
-    categoria: registro.categoria ?? undefined,
-    unidade: registro.unidade ?? undefined,
-    custoMedio: registro.custoMedio ?? undefined,
-    estoqueMinimo: registro.estoqueMinimo ?? undefined,
-    observacao: registro.observacao ?? undefined,
-    criadoEm: registro.criadoEm,
-    atualizadoEm: registro.atualizadoEm,
+    id: r.id,
+    nome: r.nome,
+    sku: texto(r.sku),
+    categoria: texto(r.categoria),
+    unidade: texto(r.unidade),
+    custoMedio: r.custoMedio ?? undefined,
+    estoqueMinimo: r.estoqueMinimo ?? undefined,
+    observacao: texto(r.observacao),
+    codigoBarras: texto(r.codigoBarras),
+    codigosBarrasExtras: r.codigosBarrasExtras,
+    referencia: texto(r.referencia),
+    tipo: texto(r.tipo),
+    marca: texto(r.marca),
+    setor: texto(r.setor),
+    ativo: r.ativo,
+    precoVenda: deCentavosOpcional(r.precoVendaCentavos),
+    margem: porcento(r.margemBp),
+    ncm: texto(r.ncm),
+    cest: texto(r.cest),
+    origem: r.origem ?? undefined,
+    cfop: texto(r.cfop),
+    cstIcms: texto(r.cstIcms),
+    icms: porcento(r.icmsBp),
+    cstPis: texto(r.cstPis),
+    pis: porcento(r.pisBp),
+    cstCofins: texto(r.cstCofins),
+    cofins: porcento(r.cofinsBp),
+    cstIpi: texto(r.cstIpi),
+    ipi: porcento(r.ipiBp),
+    criadoEm: r.criadoEm,
+    atualizadoEm: r.atualizadoEm,
   };
 }
 

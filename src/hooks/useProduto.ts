@@ -31,5 +31,5 @@ export function useProduto(id: string) {
     [recarregar],
   );
 
-  return { produto, movimentos, carregando, registrarMovimento };
+  return { produto, movimentos, carregando, registrarMovimento, recarregar };
 }

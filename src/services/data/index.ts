@@ -143,7 +143,9 @@ import {
 } from "./server/fornecedoresActions";
 import { atualizarCliente, criarCliente, listarClientes, listarOpcoesClientes, obterClientePorId } from "./server/clientesActions";
 import {
+  salvarProduto,
   criarProduto,
+  listarCatalogoProdutos,
   listarMovimentos,
   listarProdutos,
   obterProdutoPorId,
@@ -236,6 +238,8 @@ export const estoqueRepositorio: EstoqueRepositorio = {
   obterProdutoPorId,
   listarMovimentos,
   criarProduto,
+  salvarProduto,
+  listarCatalogo: listarCatalogoProdutos,
   registrarMovimento,
 };
 

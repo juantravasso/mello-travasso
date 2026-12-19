@@ -112,7 +112,7 @@ async function gravarVinculos(
   empresaId: string,
   fornecedorId: string | undefined,
   fornecedorNome: string,
-  itens: Pick<ItemCompra, "descricao" | "codigoFornecedor" | "codigoBarras" | "fatorConversao" | "produtoId">[],
+  itens: Pick<ItemCompra, "descricao" | "codigoFornecedor" | "codigoBarras" | "ncm" | "fatorConversao" | "produtoId">[],
 ): Promise<void> {
   const fornecedorChave = chaveFornecedor(fornecedorId, fornecedorNome);
   const agora = new Date().toISOString();
@@ -128,9 +128,12 @@ async function gravarVinculos(
     // Aprende o código de barras: se o produto ainda não tem e ninguém da empresa usa esse código, passa a ter.
     // Assim, a próxima nota (de qualquer fornecedor) com o mesmo código já identifica o produto sozinha.
     if (item.codigoBarras) {
-      const dono = await tx.produto.findFirst({ where: { empresaId, codigoBarras: item.codigoBarras }, select: { id: true } });
+      const dono = await tx.produto.findFirst({ where: { empresaId, OR: [{ codigoBarras: item.codigoBarras }, { codigosBarrasExtras: { has: item.codigoBarras } }] }, select: { id: true } });
       if (!dono) await tx.produto.updateMany({ where: { id: item.produtoId, empresaId, codigoBarras: null }, data: { codigoBarras: item.codigoBarras, atualizadoEm: agora } });
     }
+    // Aprende o NCM da nota, sem trocar o que já foi preenchido no cadastro.
+    const ncm = item.ncm?.replace(/\D/g, "");
+    if (ncm?.length === 8) await tx.produto.updateMany({ where: { id: item.produtoId, empresaId, ncm: null }, data: { ncm, atualizadoEm: agora } });
   }
 }
 
@@ -383,7 +386,7 @@ export async function sugerirIdentificacao(ctx: ContextoCompra, entrada: unknown
   if (!parsed.success) throw new ErroDeNegocio("Dados inválidos.");
   const d = parsed.data;
   const [produtos, vinculosBanco] = await Promise.all([
-    prisma.produto.findMany({ where: { empresaId: ctx.empresaId }, select: { id: true, nome: true, codigoBarras: true } }),
+    prisma.produto.findMany({ where: { empresaId: ctx.empresaId }, select: { id: true, nome: true, codigoBarras: true, codigosBarrasExtras: true } }),
     prisma.vinculoProduto.findMany({
       where: { empresaId: ctx.empresaId, fornecedorChave: chaveFornecedor(d.fornecedorId, d.fornecedorNome) },
       select: { chave: true, produtoId: true, fatorConversao: true },
@@ -392,7 +395,7 @@ export async function sugerirIdentificacao(ctx: ContextoCompra, entrada: unknown
   const vinculos = new Map(vinculosBanco.map((v) => [v.chave, v.produtoId]));
   const fatores = new Map(vinculosBanco.map((v) => [v.chave, v.fatorConversao]));
   const nomes = new Map(produtos.map((p) => [p.id, p.nome]));
-  const porBarras = new Map(produtos.flatMap((p) => (p.codigoBarras ? [[p.codigoBarras, p.id] as const] : [])));
+  const porBarras = new Map(produtos.flatMap((p) => [p.codigoBarras, ...p.codigosBarrasExtras].flatMap((c) => (c ? [[c, p.id] as const] : []))));
   return d.itens.map((item) => {
     // 1) Mesmo código de barras de um produto meu: identifica sozinho (a conversão lembrada deste fornecedor vale, senão 1).
     const idBarras = item.codigoBarras ? porBarras.get(item.codigoBarras) : undefined;

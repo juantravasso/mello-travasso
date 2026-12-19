@@ -68,6 +68,7 @@ import type {
   Produto,
   ProdutoComSaldo,
   ProdutoDetalhado,
+  ProdutoDoCatalogo,
   AvaliacaoComprovavel,
   CriarSolicitacaoInput,
   DecisaoSolicitacao,
@@ -174,6 +175,8 @@ export interface EstoqueRepositorio {
   obterProdutoPorId(id: string): Promise<ProdutoDetalhado | null>;
   listarMovimentos(produtoId: string): Promise<MovimentoEstoque[]>;
   criarProduto(input: NovoProdutoInput): Promise<Produto>;
+  salvarProduto(input: NovoProdutoInput, id?: string): Promise<ResultadoAction<Produto>>;
+  listarCatalogo(): Promise<ProdutoDoCatalogo[]>;
   registrarMovimento(input: NovoMovimentoInput): Promise<MovimentoEstoque>;
 }
 

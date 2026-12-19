@@ -5,6 +5,12 @@ import type { AcessoTemporario, ListaUsuariosEmpresa, ResultadoAction, SituacaoU
 import { usuariosEmpresaRepositorio as repo } from "@/services/data";
 import { formatarDataHora } from "@/lib/formatadores";
 import { mensagemDeErro } from "@/lib/mensagemErroAcao";
+import { sugerirUsuarioLogin } from "@/lib/auth/usuarioLogin";
+import { TabelaCadastro, type Coluna } from "@/components/erp/TabelaCadastro";
+import { TelaModulo } from "@/components/erp/TelaModulo";
+import { IconePessoas } from "@/components/layout/icones";
+import { Input } from "@/components/ui/Input";
+import { Modal } from "@/components/ui/Modal";
 import { rotuloDoModulo, type ModuloChave } from "@/lib/auth/modulos";
 import { PainelConfirmacao } from "@/components/admin/PainelConfirmacao";
 import { Badge } from "@/components/ui/Badge";
@@ -23,12 +29,22 @@ const SITUACAO: Record<SituacaoUsuarioEmpresa, { rotulo: string; tom: "success" 
 
 type Painel = { usuarioId: string; tipo: "redefinir" | "modulos" } | null;
 
+const COLUNAS: Coluna<UsuarioEmpresaItem>[] = [
+  { titulo: "Nome", celula: (u) => (u.voce ? `${u.nome} (você)` : u.nome), valor: (u) => u.nome },
+  { titulo: "Usuário", celula: (u) => <span className="font-mono">{u.usuario ?? "—"}</span>, valor: (u) => u.usuario ?? "" },
+  { titulo: "Acesso", celula: (u) => (u.papel === "dono" ? "Tudo (responsável)" : resumoModulos(u.modulos)), valor: (u) => (u.papel === "dono" ? 99 : u.modulos.length) },
+  { titulo: "Situação", celula: (u) => <Badge tom={SITUACAO[u.situacao].tom}>{SITUACAO[u.situacao].rotulo}</Badge>, valor: (u) => SITUACAO[u.situacao].rotulo },
+  { titulo: "Atividade", celula: (u) => <span className="text-muted">{textoAtividade(u)}</span>, valor: (u) => u.ultimoAcessoEm ?? "" },
+];
+
 /** Só o dono vê isto (a página nem renderiza para membros; as ações também recusam no servidor). */
 export function UsuariosEmpresa() {
   const [lista, setLista] = useState<ListaUsuariosEmpresa | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [painel, setPainel] = useState<Painel>(null);
+  const [abertoId, setAbertoId] = useState<string | null>(null);
+  const [incluindo, setIncluindo] = useState(false);
   const [acessoNovo, setAcessoNovo] = useState<{ titulo: string; acesso: AcessoTemporario } | null>(null);
   const quadroDoAcesso = useRef<HTMLDivElement>(null);
 
@@ -67,21 +83,39 @@ export function UsuariosEmpresa() {
     }
   }
 
-  return (
-    <Card className="flex flex-col gap-4">
-      <div>
-        <p className="font-medium text-foreground">Usuários da empresa</p>
-        <p className="text-sm text-muted">
-          Cada pessoa entra com o nome da empresa, o próprio usuário e a senha, e o nome dela aparece em tudo o que lançar ou movimentar nas contas e no estoque. Para dar acesso a alguém novo,
-          cadastre a pessoa em Funcionários.
-        </p>
-      </div>
+  const aberto = lista?.usuarios.find((u) => u.id === abertoId);
+  const abrir = (u: UsuarioEmpresaItem) => {
+    setErro(null);
+    setPainel(null);
+    setAbertoId(u.id);
+  };
+  const avisoDeErro = erro && (
+    <p role="alert" className="rounded-lg border border-danger bg-danger-bg px-3 py-2 text-sm text-danger">
+      {erro}
+    </p>
+  );
 
-      {erro && (
-        <p role="alert" className="rounded-lg border border-danger bg-danger-bg px-3 py-2 text-sm text-danger">
-          {erro}
-        </p>
-      )}
+  return (
+    <TelaModulo
+      titulo="Usuários"
+      icone={<IconePessoas />}
+      acoes={
+        <Button
+          tamanho="sm"
+          disabled={!lista || lista.usuarios.length >= lista.limite}
+          onClick={() => {
+            setErro(null);
+            setIncluindo(true);
+          }}
+        >
+          + Incluir usuário
+        </Button>
+      }
+    >
+      <p className="text-sm text-muted">
+        Cada pessoa entra com o nome da empresa, o próprio usuário e a senha, e o nome dela aparece em tudo o que lançar ou movimentar.
+      </p>
+      {!incluindo && !aberto && avisoDeErro}
 
       {acessoNovo && (
         <div ref={quadroDoAcesso} role="status" className="flex flex-col gap-2 rounded-lg border border-success bg-success-bg px-3 py-3 text-sm">
@@ -110,38 +144,114 @@ export function UsuariosEmpresa() {
       {!lista ? (
         <div className="h-16 animate-pulse rounded-lg bg-surface-2" aria-busy="true" />
       ) : (
-        <ul className="flex flex-col divide-y divide-border">
-          {lista.usuarios.map((u) => (
+        <TabelaCadastro
+          linhas={lista.usuarios}
+          colunas={COLUNAS}
+          principal={0}
+          aoAbrir={abrir}
+          cartao={(u) => (
+            <button type="button" className="w-full text-left" onClick={() => abrir(u)}>
+              <Card className="flex flex-col gap-1 p-3">
+                <span className="flex flex-wrap items-center gap-2 font-medium">
+                  {u.nome}
+                  <Badge tom={SITUACAO[u.situacao].tom}>{SITUACAO[u.situacao].rotulo}</Badge>
+                </span>
+                <span className="text-sm text-muted">{u.papel === "dono" ? "Acesso a tudo" : resumoModulos(u.modulos)}</span>
+              </Card>
+            </button>
+          )}
+        />
+      )}
+
+      {aberto && lista && (
+        <Modal titulo={aberto.nome} onFechar={() => setAbertoId(null)}>
+          {avisoDeErro}
+          <ul>
             <LinhaUsuario
-              key={u.id}
-              usuario={u}
+              usuario={aberto}
               ocupado={ocupado}
-              painel={painel?.usuarioId === u.id ? painel.tipo : null}
+              painel={painel?.usuarioId === aberto.id ? painel.tipo : null}
               modulosDisponiveis={lista.modulosDisponiveis}
-              aoPedir={(tipo) => setPainel({ usuarioId: u.id, tipo })}
+              aoPedir={(tipo) => setPainel({ usuarioId: aberto.id, tipo })}
               aoCancelar={() => setPainel(null)}
               aoSalvarModulos={async (modulos, senhaDoDono) => {
                 if (modulos.length === 0) {
                   setErro("Escolha ao menos um módulo para esta pessoa.");
                   return;
                 }
-                const ok = await executar(() => repo.alterarModulos(u.id, modulos, senhaDoDono));
+                const ok = await executar(() => repo.alterarModulos(aberto.id, modulos, senhaDoDono));
                 if (ok) setPainel(null);
               }}
               aoRedefinir={async (senhaDoDono) => {
                 const ok = await executar(
-                  () => repo.redefinirAcesso(u.id, senhaDoDono),
-                  (acesso) => setAcessoNovo({ titulo: "Acesso redefinido", acesso }),
+                  () => repo.redefinirAcesso(aberto.id, senhaDoDono),
+                  (acesso) => {
+                    setAcessoNovo({ titulo: "Acesso redefinido", acesso });
+                    setAbertoId(null);
+                  },
                 );
                 if (ok) setPainel(null);
               }}
-              aoDesativar={() => executar(() => repo.desativar(u.id))}
-              aoReativar={() => executar(() => repo.reativar(u.id))}
+              aoDesativar={() => executar(() => repo.desativar(aberto.id))}
+              aoReativar={() => executar(() => repo.reativar(aberto.id))}
             />
-          ))}
-        </ul>
+          </ul>
+        </Modal>
       )}
-    </Card>
+
+      {incluindo && lista && (
+        <Modal titulo="Incluir usuário" onFechar={() => setIncluindo(false)}>
+          {avisoDeErro}
+          <NovoUsuario
+            disponiveis={lista.modulosDisponiveis}
+            ocupado={ocupado}
+            aoCancelar={() => setIncluindo(false)}
+            aoCriar={async (dados, senhaDoDono) => {
+              const ok = await executar(
+                () => repo.criar(dados, senhaDoDono),
+                (acesso) => setAcessoNovo({ titulo: "Usuário criado", acesso }),
+              );
+              if (ok) setIncluindo(false);
+            }}
+          />
+        </Modal>
+      )}
+    </TelaModulo>
+  );
+}
+
+function NovoUsuario({
+  disponiveis,
+  ocupado,
+  aoCriar,
+  aoCancelar,
+}: {
+  disponiveis: ModuloChave[];
+  ocupado: boolean;
+  aoCriar: (dados: { nome: string; usuario: string; email: string; modulos: ModuloChave[] }, senhaDoDono: string) => void;
+  aoCancelar: () => void;
+}) {
+  const [nome, setNome] = useState("");
+  // Enquanto a pessoa não mexe no usuário, ele acompanha o primeiro nome.
+  const [usuario, setUsuario] = useState<string | null>(null);
+  const [email, setEmail] = useState("");
+  const [modulos, setModulos] = useState<ModuloChave[]>([]);
+  const login = usuario ?? sugerirUsuarioLogin(nome);
+
+  return (
+    <div className="flex flex-col gap-3">
+      <Input label="Nome e sobrenome" value={nome} onChange={(e) => setNome(e.target.value)} maxLength={120} autoFocus />
+      <Input label="Usuário para entrar" value={login} onChange={(e) => setUsuario(e.target.value)} autoCapitalize="none" spellCheck={false} />
+      <Input label="E-mail (opcional)" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+      <SeletorModulos disponiveis={disponiveis} selecionados={modulos} aoMudar={setModulos} desabilitado={ocupado} />
+      <PainelConfirmacao
+        rotuloBotao="Criar usuário"
+        focar={false}
+        ocupado={ocupado || nome.trim().length < 3 || !login || modulos.length === 0}
+        aoConfirmar={(_motivo, senhaDoDono) => aoCriar({ nome, usuario: login, email, modulos }, senhaDoDono)}
+        aoCancelar={aoCancelar}
+      />
+    </div>
   );
 }
 

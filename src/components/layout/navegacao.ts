@@ -41,6 +41,8 @@ export interface ItemNavegacao {
   categoria?: CategoriaGestao;
   /** Módulo de gestão: sem o plano de gestão fica apagado e leva à apresentação. */
   gestao?: boolean;
+  /** Só o responsável pela empresa vê. */
+  soDono?: boolean;
   /** Outras rotas que contam como "estou nesta aba". */
   tambem?: readonly string[];
   /** Aparece com mais força (Encontrar profissionais). */
@@ -71,6 +73,7 @@ export const ITENS_NAVEGACAO: readonly ItemNavegacao[] = [
   { href: "/produtos", rotulo: "Produtos", rotuloCurto: "Produtos", Icone: IconeEtiqueta, grupo: "gestao", gestao: true, categoria: "Produtos e estoque" },
   { href: "/estoque", rotulo: "Estoque", rotuloCurto: "Estoque", Icone: IconeCaixa, grupo: "gestao", gestao: true, categoria: "Produtos e estoque", tambem: ["/custos-produtos"] },
   { href: "/funcionarios", rotulo: "Funcionários", rotuloCurto: "Equipe", Icone: IconePessoas, grupo: "gestao", gestao: true, categoria: "Gestão" },
+  { href: "/usuarios", rotulo: "Usuários", rotuloCurto: "Usuários", Icone: IconePessoas, grupo: "conta", soDono: true },
   { href: "/planos", rotulo: "Planos e valores", rotuloCurto: "Planos", Icone: IconeEtiqueta, grupo: "conta" },
   { href: "/ajuda", rotulo: "Ajuda e tutoriais", rotuloCurto: "Ajuda", Icone: IconeAjuda, grupo: "conta" },
   { href: "/configuracoes", rotulo: "Configurações", rotuloCurto: "Ajustes", Icone: IconeConfig, grupo: "conta" },

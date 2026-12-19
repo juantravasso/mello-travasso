@@ -12,7 +12,7 @@ import { ITENS_NAVEGACAO, type ItemNavegacao } from "./navegacao";
 export function useItensNavegacao(admin: boolean): readonly ItemNavegacao[] {
   const { pessoa } = useAcesso();
   return useMemo(
-    () => ITENS_NAVEGACAO.filter((item) => (item.grupo !== "admin" || admin) && podeAcessarRota(pessoa, item.href)),
+    () => ITENS_NAVEGACAO.filter((item) => (item.grupo !== "admin" || admin) && (!item.soDono || pessoa.papel === "dono") && podeAcessarRota(pessoa, item.href)),
     [pessoa, admin],
   );
 }

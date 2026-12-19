@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -7,7 +8,6 @@ import { FormasPagamentoConfig } from "@/components/layout/FormasPagamentoConfig
 import { PreferenciasLembretes } from "@/components/layout/PreferenciasLembretes";
 import { PreferenciasComunicacao } from "@/components/layout/PreferenciasComunicacao";
 import { VinculoWhatsapp } from "@/components/layout/VinculoWhatsapp";
-import { UsuariosEmpresa } from "@/components/layout/UsuariosEmpresa";
 import { ConviteEmpresa } from "@/components/layout/ConviteEmpresa";
 import { MinhaConta } from "@/components/layout/MinhaConta";
 import { SairButton } from "@/components/layout/SairButton";
@@ -54,7 +54,13 @@ export default async function ConfiguracoesPage({ searchParams }: { searchParams
       )}
       {dono && (
         <SecaoRecolhivel titulo="Equipe e acessos" resumo="Quem usa o sistema, o que cada pessoa vê e o convite">
-          <UsuariosEmpresa />
+          <p className="text-sm text-muted">
+            Criar, liberar módulos e redefinir senhas fica na tela{" "}
+            <Link href="/usuarios" className="font-medium text-primary underline underline-offset-2">
+              Usuários
+            </Link>
+            .
+          </p>
           <ConviteEmpresa />
         </SecaoRecolhivel>
       )}

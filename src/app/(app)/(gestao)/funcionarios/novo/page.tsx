@@ -130,7 +130,7 @@ function NovoFuncionarioPage() {
           </dl>
           <p className="text-sm text-muted">
             A pessoa só entra no sistema depois de escolher uma senha só dela. A senha inicial vale por {acesso.validadeDias} dias; depois disso é preciso
-            redefinir o acesso em Configurações.
+            redefinir o acesso na tela Usuários.
           </p>
           <EnviarAcessoWhatsapp acesso={acesso} telefone={criado.telefone} />
           <Button variante="outline" onClick={() => {

@@ -13,6 +13,7 @@ export function PainelConfirmacao({
   rotuloBotao,
   perigo,
   ocupado,
+  focar = true,
   aoConfirmar,
   aoCancelar,
 }: {
@@ -21,6 +22,8 @@ export function PainelConfirmacao({
   rotuloBotao: string;
   perigo?: boolean;
   ocupado: boolean;
+  /** Falso quando o painel é o fim de um formulário: o foco fica no primeiro campo. */
+  focar?: boolean;
   aoConfirmar: (motivo: string, senha: string) => void;
   aoCancelar: () => void;
 }) {
@@ -40,7 +43,7 @@ export function PainelConfirmacao({
         value={senha}
         onChange={(e) => setSenha(e.target.value)}
         maxLength={200}
-        autoFocus={rotuloMotivo === undefined}
+        autoFocus={focar && rotuloMotivo === undefined}
       />
       <div className="flex gap-2">
         <Button

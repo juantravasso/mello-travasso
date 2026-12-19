@@ -51,7 +51,7 @@ export function SeletorParticipantes({ selecionados, aoMudar }: { selecionados: 
         <div className="h-16 animate-pulse rounded-lg bg-surface-2" aria-busy="true" />
       ) : colegas.length === 0 ? (
         <p className="rounded-lg border border-border px-3 py-2 text-sm text-muted">
-          Você é o único usuário da empresa. Quem é o responsável pela conta cria novos usuários em Configurações.
+          Você é o único usuário da empresa. Quem é o responsável pela conta cria novos usuários na tela Usuários.
         </p>
       ) : (
         <>

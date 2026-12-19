@@ -1,6 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { ThOrdenavel } from "@/components/erp/ThOrdenavel";
 import { Card } from "@/components/ui/Card";
 import { useCursorTabela } from "@/hooks/useCursorTabela";
 
@@ -8,6 +9,8 @@ export interface Coluna<T> {
   titulo: string;
   celula: (linha: T) => ReactNode;
   alinhar?: "direita";
+  /** Com isto a coluna ordena ao clicar no título. */
+  valor?: (linha: T) => string | number;
 }
 
 /**
@@ -28,8 +31,17 @@ export function TabelaCadastro<T extends { id: string }>({
   cartao: (linha: T) => ReactNode;
   aoAbrir: (linha: T) => void;
 }) {
-  const cursor = useCursorTabela(linhas.length, (i) => {
-    const linha = linhas[i];
+  const [ordem, setOrdem] = useState<{ titulo: string; direcao: "asc" | "desc" } | null>(null);
+  const valor = colunas.find((c) => c.titulo === ordem?.titulo)?.valor;
+  const ordenadas = valor
+    ? [...linhas].sort((a, b) => {
+        const [x, y] = [valor(a), valor(b)];
+        const r = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "pt-BR", { numeric: true });
+        return ordem?.direcao === "desc" ? -r : r;
+      })
+    : linhas;
+  const cursor = useCursorTabela(ordenadas.length, (i) => {
+    const linha = ordenadas[i];
     if (linha) aoAbrir(linha);
   });
   const alinhamento = (c: Coluna<T>) => (c.alinhar === "direita" ? "text-right" : "text-left");
@@ -40,15 +52,26 @@ export function TabelaCadastro<T extends { id: string }>({
         <table className="w-full text-sm">
           <thead className="bg-surface-2 text-xs text-muted">
             <tr>
-              {colunas.map((c) => (
-                <th key={c.titulo} scope="col" className={`whitespace-nowrap px-1.5 py-2 font-semibold ${alinhamento(c)}`}>
-                  {c.titulo}
-                </th>
-              ))}
+              {colunas.map((c) =>
+                c.valor ? (
+                  <ThOrdenavel
+                    key={c.titulo}
+                    rotulo={c.titulo}
+                    ativa={ordem?.titulo === c.titulo}
+                    direcao={ordem?.direcao ?? "asc"}
+                    aoOrdenar={() => setOrdem((o) => ({ titulo: c.titulo, direcao: o?.titulo === c.titulo && o.direcao === "asc" ? "desc" : "asc" }))}
+                    alinhar={c.alinhar}
+                  />
+                ) : (
+                  <th key={c.titulo} scope="col" className={`whitespace-nowrap px-1.5 py-2 font-semibold ${alinhamento(c)}`}>
+                    {c.titulo}
+                  </th>
+                ),
+              )}
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {linhas.map((linha, i) => (
+            {ordenadas.map((linha, i) => (
               <tr key={linha.id} onClick={() => cursor.setAtiva(i)} onDoubleClick={() => aoAbrir(linha)} aria-selected={cursor.ativa === i} className={`cursor-pointer ${cursor.ativa === i ? "bg-surface-2" : "hover:bg-surface-2"}`}>
                 {colunas.map((c, j) => (
                   <td key={c.titulo} className={`px-1.5 py-2 ${alinhamento(c)}`}>
@@ -67,7 +90,7 @@ export function TabelaCadastro<T extends { id: string }>({
         </table>
       </Card>
       <div className="flex flex-col gap-2 md:hidden">
-        {linhas.map((linha) => (
+        {ordenadas.map((linha) => (
           <div key={linha.id}>{cartao(linha)}</div>
         ))}
       </div>

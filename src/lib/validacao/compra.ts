@@ -24,6 +24,7 @@ const itemSchema = z
     // O servidor recalcula; vem na entrada só para a tela não precisar de outro tipo.
     valorTotal: dinheiro,
     obraId: z.string().uuid(),
+    destinos: z.array(z.object({ obraId: z.string().uuid(), quantidade: z.number().positive().max(1_000_000_000) }).strict()).max(20).optional(),
     produtoId: z.string().uuid().optional(),
   })
   .strict();
@@ -88,4 +89,17 @@ export const sugestaoSchema = z
       )
       .max(200),
   })
+  .strict();
+
+export const devolucaoSchema = z
+  .object({
+    depositoId: z.string().uuid("Escolha o depósito."),
+    motivo: z.string().trim().min(3, "Explique o motivo da devolução.").max(300),
+    retorno: z.string().trim().max(1000).optional(),
+    itens: z.array(z.object({ compraItemId: z.string().uuid(), quantidade: z.number().positive().max(1_000_000_000), valorUnitario: dinheiro }).strict()).max(200),
+  })
+  .strict();
+
+export const efetivarDevolucaoSchema = z
+  .object({ id: z.string().uuid(), financeiro: z.enum(["abater", "receber"]), vencimento: data })
   .strict();

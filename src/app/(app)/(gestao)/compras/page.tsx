@@ -4,8 +4,9 @@ import { emAba } from "@/components/layout/AbasContext";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import type { ListaCompras, StatusCompra } from "@/types";
-import { PageHeader } from "@/components/layout/PageHeader";
+import type { CompraResumo, ListaCompras, StatusCompra } from "@/types";
+import { Relatorio } from "@/components/erp/Relatorio";
+import { TelaModulo } from "@/components/erp/TelaModulo";
 import { useStatusPlano } from "@/components/layout/StatusPlanoContext";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -30,6 +31,12 @@ function inicioPadrao(): string {
   return d.toISOString().slice(0, 10);
 }
 
+const ICONE = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3 4h2l2.4 11h11l2-8H6M9 20h.01M17 20h.01" />
+  </svg>
+);
+
 function ComprasPage() {
   const { somenteLeitura } = useStatusPlano();
   const aviso = useSearchParams().get("aviso");
@@ -39,6 +46,7 @@ function ComprasPage() {
   const [status, setStatus] = useState<StatusCompra | "">("");
   const [lista, setLista] = useState<ListaCompras | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  const [relatorio, setRelatorio] = useState(false);
 
   const carregar = useCallback(async () => {
     setErro(null);
@@ -56,28 +64,33 @@ function ComprasPage() {
   }, [carregar]);
 
   return (
-    <div className="animar-entrada">
-      <PageHeader
-        titulo="Compras"
-        acao={
-          !somenteLeitura && (
-            <div className="flex flex-wrap gap-2">
+    <TelaModulo
+      titulo="Compra de mercadoria"
+      icone={ICONE}
+      acoes={
+        <>
+          {!somenteLeitura && (
+            <>
               <Link href="/compras/xml">
-                <Button tamanho="sm" className="whitespace-nowrap">Importar XML</Button>
+                <Button tamanho="sm">Importar XML</Button>
               </Link>
               <Link href="/compras/foto">
-                <Button tamanho="sm" variante="outline" className="whitespace-nowrap">Lançar por foto</Button>
+                <Button tamanho="sm" variante="outline">Lançar por foto</Button>
               </Link>
               <Link href="/compras/nova">
-                <Button tamanho="sm" variante="outline" className="whitespace-nowrap">
-                  + Lançar manualmente
-                </Button>
+                <Button tamanho="sm" variante="outline">+ Lançar manualmente</Button>
               </Link>
-            </div>
-          )
-        }
-      />
-
+            </>
+          )}
+          <Link href="/compras/devolucoes">
+            <Button tamanho="sm" variante="outline">Devoluções</Button>
+          </Link>
+          <Button tamanho="sm" variante="ghost" onClick={() => setRelatorio(true)} disabled={!lista?.compras.length}>
+            Relatório
+          </Button>
+        </>
+      }
+    >
       {aviso && <p role="status" className="mb-3 rounded-lg border border-warning bg-warning-bg px-3 py-2 text-sm text-warning">{aviso}</p>}
 
       <Card className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5">
@@ -139,7 +152,7 @@ function ComprasPage() {
                     <td className="px-3 py-2 tabular-nums">{c.numeroNf ?? "—"}</td>
                     <td className="max-w-[240px] truncate px-3 py-2" title={c.fornecedorNome}>
                       {c.fornecedorNome}
-                      {c.origem === "foto" && <span className="ml-1 text-xs text-muted">(foto)</span>}
+                      {c.origem !== "manual" && <span className="ml-1 text-xs text-muted">({c.origem === "foto" ? "foto" : "XML"})</span>}
                     </td>
                     <td className="px-3 py-2 text-right font-medium tabular-nums">{formatarMoeda(c.valorTotal)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">
@@ -176,7 +189,27 @@ function ComprasPage() {
           {lista.compras.length >= 300 && <p className="mt-2 text-xs text-muted">Mostrando as 300 mais recentes. Use os filtros para achar as antigas.</p>}
         </>
       )}
-    </div>
+      {relatorio && lista && (
+        <Relatorio
+          titulo="Compras de mercadoria"
+          subtitulo={`${de ? `De ${formatarData(de)}` : "Desde o início"}${ate ? ` até ${formatarData(ate)}` : ""}${status ? ` · ${ROTULO_STATUS[status].texto}` : ""}`}
+          colunas={[
+            { titulo: "Nº", celula: (c: CompraResumo) => formatarNumeroCompra(c.numero) },
+            { titulo: "Data", celula: (c) => formatarData(c.dataCompra) },
+            { titulo: "Fornecedor", celula: (c) => c.fornecedorNome },
+            { titulo: "NF", celula: (c) => c.numeroNf ?? "" },
+            { titulo: "Situação", celula: (c) => ROTULO_STATUS[c.status].texto },
+            { titulo: "Itens", celula: (c) => c.quantidadeItens, alinhar: "direita" },
+            { titulo: "Valor", celula: (c) => formatarMoeda(c.valorTotal), alinhar: "direita" },
+            { titulo: "Em aberto", celula: (c) => formatarMoeda(c.vencimentosAbertos), alinhar: "direita" },
+            { titulo: "Pago", celula: (c) => formatarMoeda(c.vencimentosPagos), alinhar: "direita" },
+          ]}
+          linhas={lista.compras}
+          resumo={<p className="text-sm">Total {formatarMoeda(lista.totais.valorCompras)} · em aberto {formatarMoeda(lista.totais.valorAberto)} · pago {formatarMoeda(lista.totais.valorPago)}</p>}
+          onFechar={() => setRelatorio(false)}
+        />
+      )}
+    </TelaModulo>
   );
 }
 

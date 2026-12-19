@@ -22,6 +22,8 @@ export interface ItemCompra {
   valorTotal: number;
   /** Projeto ou Depósito para onde o item vai. */
   obraId: string;
+  /** Partes separadas para outros destinos (quantidade na unidade da nota); a sobra vai para `obraId`. */
+  destinos?: { obraId: string; quantidade: number }[];
   /** Produto do catálogo identificado para este item. */
   produtoId?: string;
 }

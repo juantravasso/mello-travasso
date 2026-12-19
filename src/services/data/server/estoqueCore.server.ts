@@ -235,7 +235,7 @@ export interface ParametrosMovimento {
   /** Só para "ajuste" — saldo que a UI mostrou, ver definirSaldo(). */
   saldoEsperado?: number;
   valorUnitario?: number;
-  origem: "manual" | "item_produto" | "estorno" | "transferencia" | "entre_depositos" | "balanco";
+  origem: "manual" | "item_produto" | "estorno" | "transferencia" | "entre_depositos" | "balanco" | "devolucao_compra";
   itemProdutoId?: string;
   /** Só em transferência: liga a saída de um local e a entrada em outro. */
   transferenciaId?: string;

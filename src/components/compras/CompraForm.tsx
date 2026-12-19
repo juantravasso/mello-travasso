@@ -24,6 +24,7 @@ import { formatarMoeda, hojeISO } from "@/lib/formatadores";
 import { formatarNumeroCompra, totaisDaCompra, totalDoItem } from "@/lib/compras";
 import { mensagemDeErro } from "@/lib/mensagemErroAcao";
 import { comprasRepositorio, estoqueRepositorio } from "@/services/data";
+import { DestinosDoItem, type DestinoEditavel } from "./DestinosDoItem";
 import { IdentificarProdutos } from "./IdentificarProdutos";
 
 interface ItemEditavel {
@@ -39,6 +40,8 @@ interface ItemEditavel {
   desconto: string;
   /** Vazio = o mesmo destino geral da compra. */
   obraId: string;
+  /** Partes separadas para projetos; a sobra segue para `obraId`. */
+  destinos: DestinoEditavel[];
   produtoId?: string;
 }
 
@@ -63,14 +66,14 @@ const numero = (texto: string) => {
 const texto = (n: number) => (n === 0 ? "" : String(n));
 
 function itemVazio(): ItemEditavel {
-  return { descricao: "", codigoFornecedor: "", ncm: "", codigoBarras: "", unidade: "un", fatorConversao: "1", quantidade: "1", valorUnitario: "", desconto: "", obraId: "" };
+  return { descricao: "", codigoFornecedor: "", ncm: "", codigoBarras: "", unidade: "un", fatorConversao: "1", quantidade: "1", valorUnitario: "", desconto: "", obraId: "", destinos: [] };
 }
 
 /** Lançamento da compra, igual para a foto (já preenchido pela leitura) e para o manual: cabeçalho, itens, valores e pagamento. */
 export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = "", origem, avisoLeitura, onCancelar }: CompraFormProps) {
   const router = useRouter();
   const concluirTela = useConcluirTela();
-  const { obras, deposito, criarObra, atualizarObra } = useObras();
+  const { obras, locais, deposito, criarObra, atualizarObra } = useObras();
   const { fornecedores, criarFornecedor, resolverFornecedor, atualizarFornecedor } = useFornecedores();
   const categoriasCatalogo = useCatalogoCategorias("pagar");
   const formasCatalogo = useCatalogoFormasPagamento();
@@ -105,6 +108,7 @@ export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = 
           valorUnitario: String(i.valorUnitario),
           desconto: texto(i.desconto),
           obraId: i.obraId === compra.obraId ? "" : i.obraId,
+          destinos: (i.destinos ?? []).map((d) => ({ obraId: d.obraId, quantidade: String(d.quantidade).replace(".", ",") })),
           produtoId: i.produtoId,
         }))
       : [itemVazio()],
@@ -207,7 +211,8 @@ export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = 
       .finally(() => setResolvendoFornecedor(false));
   }, [dadosNfe, resolverFornecedor]);
 
-  const opcoesDeDestino = deposito ? [...obras, deposito] : obras;
+  const depositos = locais.filter((o) => o.ehDeposito && (!o.depositoInativo || o.id === obraId));
+  const opcoesDeDestino = [...obras, ...depositos];
   const itensCalculados = useMemo(
     () =>
       itens.map((i) => {
@@ -271,6 +276,7 @@ export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = 
             desconto: c.desconto,
             valorTotal: c.valorTotal,
             obraId: i.obraId || geral,
+            destinos: i.destinos.filter((d) => d.obraId && numero(d.quantidade) > 0).map((d) => ({ obraId: d.obraId, quantidade: numero(d.quantidade) })),
             produtoId: i.produtoId,
           };
         }),
@@ -408,7 +414,10 @@ export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = 
     }
   }
 
-  const rotuloDestinoGeral = obraId === deposito?.id ? "Depósito" : (obras.find((o) => o.id === obraId)?.nome ?? "—");
+  const rotuloDestinoGeral = opcoesDeDestino.find((o) => o.id === obraId)?.nome ?? "—";
+  const separacaoRuim = itens.some(
+    (i) => i.destinos.some((d) => !d.obraId || !(numero(d.quantidade) > 0)) || i.destinos.reduce((s, d) => s + numero(d.quantidade), 0) > numero(i.quantidade) + 1e-9,
+  );
   const [aba, setAba] = useState<"cabecalho" | "itens" | "financeiro">(compra || origem === "manual" ? "cabecalho" : "itens");
   const quantidadeItens = itens.filter((i) => i.descricao.trim()).length;
   const pendencias = [
@@ -416,6 +425,7 @@ export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = 
     obraId === "" && "escolha o destino padrão",
     quantidadeItens === 0 && "adicione ao menos um item",
     semProduto > 0 && `identifique ${semProduto} produto(s)`,
+    separacaoRuim && "complete ou tire a separação para projeto",
   ].filter(Boolean) as string[];
   const ROTULO_ORIGEM = { xml: "XML da nota", foto: "Foto da nota", manual: "Lançamento manual" } as const;
   const origemAtual = compra?.origem ?? origem;
@@ -625,6 +635,16 @@ export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = 
                     vazioEscolhivel
                     rotuloVazio={`Igual ao padrão (${rotuloDestinoGeral})`}
                   />
+                  <div className="md:col-span-2">
+                    <DestinosDoItem
+                      destinos={item.destinos}
+                      projetos={obras.filter((o) => o.status !== "concluida" || item.destinos.some((d) => d.obraId === o.id))}
+                      quantidade={calculado?.quantidade ?? 0}
+                      unidade={item.unidade.trim() || "un."}
+                      rotuloDaSobra={opcoesDeDestino.find((o) => o.id === (item.obraId || obraId))?.nome ?? "o destino padrão"}
+                      onChange={(destinos) => setItens((a) => a.map((x, i) => (i === indice ? { ...x, destinos } : x)))}
+                    />
+                  </div>
                 </div>
               </Card>
             );
@@ -658,6 +678,7 @@ export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = 
               <dd className="text-base font-semibold">{formatarMoeda(totais.valorTotal)}</dd>
             </div>
           </dl>
+          <p className="-mt-2 text-xs text-muted">Frete, seguro e outras despesas entram no custo de cada produto, na proporção do valor do item.</p>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <SelectComCriacao
               label="Forma de pagamento (opcional)"
@@ -727,10 +748,10 @@ export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = 
           }} disabled={ocupado !== null}>
             Cancelar
           </Button>
-          <Button variante="outline" onClick={() => void salvar()} disabled={!podeSalvar || ocupado !== null}>
+          <Button variante="outline" onClick={() => void salvar()} disabled={!podeSalvar || separacaoRuim || ocupado !== null}>
             {ocupado === "salvar" ? "Salvando…" : "Salvar rascunho"}
           </Button>
-          <Button onClick={() => void efetivar()} disabled={!podeSalvar || semProduto > 0 || totais.valorTotal <= 0 || ocupado !== null}>
+          <Button onClick={() => void efetivar()} disabled={!podeSalvar || semProduto > 0 || separacaoRuim || totais.valorTotal <= 0 || ocupado !== null}>
             {ocupado === "efetivar" ? "Efetivando…" : "Efetivar compra"}
           </Button>
         </div>

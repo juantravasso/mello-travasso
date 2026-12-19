@@ -26,6 +26,7 @@ import { registrarCaptura } from "./capturaCore.server";
 import { reverterEstoqueDaConta } from "./estoqueCore.server";
 import { ErroDeNegocio } from "./resultado.server";
 import { deCentavos, paraCentavos } from "@/lib/centavos";
+import { distribuirCompra, excessoDosDestinos } from "@/lib/erp/compra";
 
 // Compras: cabeçalho + itens que nascem rascunho (da foto ou digitados), têm os itens identificados com o catálogo e só
 // "Efetivar" gera as contas a pagar e a entrada no estoque (reaproveitando a gravação da captura, na mesma transação).
@@ -60,8 +61,18 @@ type ItemBanco = {
   desconto: number;
   valorTotal: number;
   obraId: string;
+  destinos: Prisma.JsonValue;
   produtoId: string | null;
 };
+
+export function lerDestinos(json: Prisma.JsonValue): { obraId: string; quantidade: number }[] {
+  if (!Array.isArray(json)) return [];
+  return json.flatMap((d) => {
+    if (!d || typeof d !== "object" || Array.isArray(d)) return [];
+    const { obraId, quantidade } = d as Record<string, unknown>;
+    return typeof obraId === "string" && typeof quantidade === "number" ? [{ obraId, quantidade }] : [];
+  });
+}
 
 function paraItem(i: ItemBanco): ItemCompra {
   return {
@@ -77,6 +88,7 @@ function paraItem(i: ItemBanco): ItemCompra {
     desconto: i.desconto,
     valorTotal: i.valorTotal,
     obraId: i.obraId,
+    destinos: lerDestinos(i.destinos),
     produtoId: i.produtoId ?? undefined,
   };
 }
@@ -87,7 +99,7 @@ async function validarEntrada(ctx: ContextoCompra, entrada: unknown) {
   if (!parsed.success) throw new ErroDeNegocio(parsed.error.issues[0]?.message ?? "Dados inválidos.");
   const dados: EntradaCompra = parsed.data;
 
-  const idsObra = [...new Set([dados.obraId, ...dados.itens.map((i) => i.obraId)])];
+  const idsObra = [...new Set([dados.obraId, ...dados.itens.flatMap((i) => [i.obraId, ...(i.destinos ?? []).map((d) => d.obraId)])])];
   const obras = await prisma.obra.count({ where: { id: { in: idsObra }, empresaId: ctx.empresaId } });
   if (obras !== idsObra.length) throw new ErroDeNegocio("Projeto não encontrado.");
 
@@ -101,6 +113,9 @@ async function validarEntrada(ctx: ContextoCompra, entrada: unknown) {
     const produtos = await prisma.produto.count({ where: { id: { in: idsProduto }, empresaId: ctx.empresaId } });
     if (produtos !== idsProduto.length) throw new ErroDeNegocio("Produto não encontrado.");
   }
+
+  const passou = dados.itens.find((i) => excessoDosDestinos(i) > 0);
+  if (passou) throw new ErroDeNegocio(`Em "${passou.descricao}", foi separado mais do que a quantidade do item.`);
 
   const itens = dados.itens.map((i) => ({ ...i, valorTotal: totalDoItem(i.quantidade, i.valorUnitario, i.desconto) }));
   const totais = totaisDaCompra(itens, dados.frete, dados.seguro, dados.outrasDespesas);
@@ -188,6 +203,7 @@ export async function salvarCompra(ctx: ContextoCompra, entrada: unknown, id?: s
       descontoCentavos: paraCentavos(i.desconto),
       valorTotalCentavos: paraCentavos(i.valorTotal),
       obraId: i.obraId,
+      destinos: (i.destinos ?? []) as unknown as Prisma.InputJsonValue,
       produtoId: i.produtoId ?? null,
     }));
 
@@ -255,7 +271,7 @@ export async function obterCompra(ctx: ContextoCompra, id: string): Promise<Comp
     id: c.id,
     numero: c.numero,
     status: c.status,
-    origem: c.origem === "foto" ? "foto" : "manual",
+    origem: c.origem === "foto" || c.origem === "xml" ? c.origem : "manual",
     dataCompra: c.dataCompra,
     dataEmissao: c.dataEmissao ?? undefined,
     numeroNf: c.numeroNf ?? undefined,
@@ -353,7 +369,7 @@ export async function listarCompras(ctx: ContextoCompra, filtros: unknown): Prom
       id: l.id,
       numero: l.numero,
       status: l.status,
-      origem: l.origem === "foto" ? "foto" : "manual",
+      origem: l.origem === "foto" || l.origem === "xml" ? l.origem : "manual",
       dataCompra: l.dataCompra,
       dataEmissao: l.dataEmissao ?? undefined,
       numeroNf: l.numeroNf ?? undefined,
@@ -429,6 +445,8 @@ export async function efetivarCompra(ctx: ContextoCompra, id: string): Promise<R
     throw new ErroDeNegocio("A soma das parcelas é diferente do valor total da compra. Ajuste o parcelamento.");
   }
 
+  const partes = distribuirCompra(compra.itens.map((i) => ({ ...i, destinos: lerDestinos(i.destinos) })), compra.valorTotal);
+
   const referencia = [`Compra ${formatarNumeroCompra(compra.numero)}`, compra.numeroNf ? `NF ${compra.numeroNf}` : null].filter(Boolean).join(" · ");
   const entrada: EntradaCaptura = {
     tipoDocumento: "nota_fiscal",
@@ -442,25 +460,24 @@ export async function efetivarCompra(ctx: ContextoCompra, id: string): Promise<R
     formaPagamento: compra.formaPagamento ?? undefined,
     observacao: compra.observacao ?? undefined,
     comprovanteUrl: compra.comprovanteUrl,
-    // O custo que entra no estoque é o líquido (já com o desconto do item).
-    // Conversão de unidade: a nota diz 1 caixa, o estoque conta 12 unidades. A quantidade que entra é a convertida e o custo
-    // unitário é o da unidade do estoque; o valor total (o que foi pago) não muda.
-    itens: compra.itens.map((i) => {
-      const quantidade = Math.round(i.quantidade * i.fatorConversao * 1_000_000) / 1_000_000;
+    // Cada parte separada vira um lançamento próprio. O custo leva a fatia do frete, seguro e outras despesas, e a
+    // quantidade é a do estoque (a nota diz 1 caixa, o estoque conta 12 unidades).
+    itens: partes.map((p) => {
+      const i = compra.itens[p.indice]!;
       return {
         descricao: i.descricao,
-        quantidade,
+        quantidade: p.quantidade,
         unidade: i.fatorConversao === 1 ? (i.unidade ?? undefined) : undefined,
-        valorUnitario: quantidade > 0 ? Math.round((i.valorTotal / quantidade) * 1_000_000) / 1_000_000 : i.valorUnitario,
-        valorTotal: i.valorTotal,
-        obraId: i.obraId,
+        valorUnitario: p.valorUnitario,
+        valorTotal: p.valorTotal,
+        obraId: p.obraId,
       };
     }),
     parcelas: parcelas.length > 1 ? parcelas : undefined,
   };
 
   const resultado = await registrarCaptura(ctx, entrada, {
-    produtoPorItem: compra.itens.map((i) => i.produtoId ?? undefined),
+    produtoPorItem: partes.map((p) => compra.itens[p.indice]!.produtoId ?? undefined),
     aposGravar: async (tx, r) => {
       const marcada = await tx.compra.updateMany({
         where: { id: compra.id, empresaId: ctx.empresaId, status: "rascunho" },
@@ -481,6 +498,11 @@ export async function cancelarCompra(ctx: ContextoCompra, entrada: unknown): Pro
   const compra = await prisma.compra.findFirst({ where: { id, empresaId: ctx.empresaId }, select: { id: true, status: true, contaFinanceiraId: true } });
   if (!compra) throw new ErroDeNegocio("Compra não encontrada.");
   if (compra.status === "cancelada") throw new ErroDeNegocio("Esta compra já foi cancelada.");
+
+  const devolucao = await prisma.devolucaoCompra.findFirst({ where: { compraId: id, empresaId: ctx.empresaId, status: { not: "cancelada" } }, select: { numero: true, status: true } });
+  if (devolucao) {
+    throw new ErroDeNegocio(devolucao.status === "rascunho" ? `Cancele antes o rascunho da devolução nº ${devolucao.numero}.` : `Esta compra tem a devolução nº ${devolucao.numero} efetivada e não pode mais ser cancelada.`);
+  }
 
   const agora = new Date().toISOString();
   if (compra.status === "rascunho") {

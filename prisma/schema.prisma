@@ -456,6 +456,7 @@ model Empresa {
   transferencias  TransferenciaBancaria[]
   partesBaixa     ParteBaixa[]
   balancos        Balanco[]
+  devolucoes DevolucaoCompra[]
 
   @@index([convidadaPorId])
 }
@@ -1841,6 +1842,7 @@ model Compra {
   @@index([empresaId, status])
   @@index([fornecedorId])
   @@index([empresaId, chaveAcesso])
+  devolucoes DevolucaoCompra[]
 }
 
 model CompraItem {
@@ -1857,6 +1859,8 @@ model CompraItem {
   unidade          String?
   /// Quantas unidades do MEU estoque há em 1 unidade da nota (1 caixa com 12 → 12). Padrão 1.
   fatorConversao   Float    @default(1)
+  /// Partes separadas para outros destinos: [{obraId, quantidade na unidade da nota}]. A sobra vai para obraId.
+  destinos         Json     @default("[]")
   quantidade       Float
   valorUnitario    Float
   descontoCentavos BigInt @default(0)
@@ -1999,4 +2003,30 @@ model Balanco {
   efetivadoEm      String?
 
   @@unique([empresaId, numero])
+}
+
+// Devolução de mercadoria ao fornecedor: rascunho -> efetivada (baixa o estoque e acerta o financeiro) ou cancelada.
+model DevolucaoCompra {
+  id               String    @id @default(uuid())
+  empresaId        String
+  empresa          Empresa   @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  numero           Int
+  compraId         String
+  compra           Compra    @relation(fields: [compraId], references: [id])
+  status           String    @default("rascunho")
+  motivo           String
+  retorno          String?
+  depositoId       String
+  itens            Json      @default("[]")
+  totalCentavos    BigInt    @default(0)
+  financeiro       String?
+  ajustes          Json      @default("[]")
+  criadoPorNome    String
+  criadoEm         String
+  atualizadoEm     String
+  efetivadoPorNome String?
+  efetivadoEm      String?
+
+  @@unique([empresaId, numero])
+  @@index([compraId])
 }

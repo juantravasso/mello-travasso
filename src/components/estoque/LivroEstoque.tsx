@@ -19,6 +19,7 @@ export function descreverLancamento(l: LancamentoDeEstoque): string {
   if (l.origem === "balanco") return entra ? "Balanço (sobra)" : "Balanço (falta)";
   if (l.origem === "item_produto") return l.ehDeposito ? "Compra" : "Compra para o projeto";
   if (l.origem === "estorno") return "Estorno de compra";
+  if (l.origem === "devolucao_compra") return "Devolução ao fornecedor";
   return entra ? "Entrada avulsa" : "Saída avulsa";
 }
 

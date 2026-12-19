@@ -13,6 +13,8 @@ import { Modal } from "@/components/ui/Modal";
 import { Textarea } from "@/components/ui/Textarea";
 import { formatarMoeda, formatarData } from "@/lib/formatadores";
 import { formatarNumeroCompra } from "@/lib/compras";
+import { partesDoItem } from "@/lib/erp/compra";
+import { criarDevolucao } from "@/services/data/server/devolucaoActions";
 import { mensagemDeErro } from "@/lib/mensagemErroAcao";
 import { comprasRepositorio } from "@/services/data";
 
@@ -29,6 +31,20 @@ export function CompraLeitura({ compra }: { compra: CompraDetalhe }) {
   const nomeProduto = (id?: string) => produtos.find((p) => p.id === id)?.nome;
   const nomeLocal = (id: string) => locais.find((l) => l.id === id)?.nome ?? "—";
   const efetivada = compra.status === "efetivada";
+
+  async function devolver() {
+    setOcupado(true);
+    setErro(null);
+    try {
+      const r = await criarDevolucao(compra.id);
+      if (r.ok) router.push(`/compras/devolucoes/${r.dados.id}`);
+      else setErro(r.mensagem);
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    } finally {
+      setOcupado(false);
+    }
+  }
 
   async function cancelar() {
     setOcupado(true);
@@ -68,7 +84,7 @@ export function CompraLeitura({ compra }: { compra: CompraDetalhe }) {
           <Dado rotulo="Data da compra" valor={formatarData(compra.dataCompra)} />
           <Dado rotulo="Forma de pagamento" valor={compra.formaPagamento ?? "—"} />
           <Dado rotulo="Categoria" valor={compra.categoria ?? "—"} />
-          <Dado rotulo="Origem" valor={compra.origem === "foto" ? "Foto" : "Manual"} />
+          <Dado rotulo="Origem" valor={compra.origem === "foto" ? "Foto" : compra.origem === "xml" ? "XML" : "Manual"} />
           <Dado rotulo="Parcelas" valor={compra.parcelas.length > 1 ? `${compra.parcelas.length}x` : "À vista"} />
         </dl>
         {compra.chaveAcesso && <p className="break-all text-xs text-muted tabular-nums">Chave de acesso: {compra.chaveAcesso}</p>}
@@ -104,7 +120,11 @@ export function CompraLeitura({ compra }: { compra: CompraDetalhe }) {
                   <td className="py-2 pr-3 text-right tabular-nums">{formatarMoeda(i.valorUnitario)}</td>
                   <td className="py-2 pr-3 text-right tabular-nums">{i.desconto ? formatarMoeda(i.desconto) : "—"}</td>
                   <td className="py-2 pr-3 text-right font-medium tabular-nums">{formatarMoeda(i.valorTotal)}</td>
-                  <td className="py-2">{nomeLocal(i.obraId)}</td>
+                  <td className="py-2">
+                    {i.destinos?.length
+                      ? partesDoItem(i).map((p) => `${nomeLocal(p.obraId)}: ${p.quantidade.toLocaleString("pt-BR")}`).join(" · ")
+                      : nomeLocal(i.obraId)}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -146,6 +166,9 @@ export function CompraLeitura({ compra }: { compra: CompraDetalhe }) {
             <Link href="/contas-a-pagar">
               <Button variante="outline">Ver contas a pagar</Button>
             </Link>
+            <Button variante="outline" onClick={() => void devolver()} disabled={ocupado}>
+              Devolver ao fornecedor
+            </Button>
             <Button variante="danger" onClick={() => setCancelando(true)}>
               Cancelar compra
             </Button>

@@ -7,7 +7,7 @@ export interface MovimentoEstoque {
   tipo: TipoMovimentoEstoque;
   quantidade: number; // sempre > 0; o efeito no saldo depende de `tipo`
   valorUnitario?: number;
-  origem: "manual" | "item_produto" | "estorno" | "transferencia" | "entre_depositos" | "balanco";
+  origem: "manual" | "item_produto" | "estorno" | "transferencia" | "entre_depositos" | "balanco" | "devolucao_compra";
   itemProdutoId?: string;
   /** Liga a saída e a entrada de uma mesma transferência entre locais. */
   transferenciaId?: string;

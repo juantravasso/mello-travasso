@@ -112,7 +112,7 @@ export interface LancamentoDeEstoque {
   local: string;
   ehDeposito: boolean;
   tipo: "entrada" | "saida" | "ajuste";
-  origem: "manual" | "item_produto" | "estorno" | "transferencia" | "entre_depositos" | "balanco";
+  origem: "manual" | "item_produto" | "estorno" | "transferencia" | "entre_depositos" | "balanco" | "devolucao_compra";
   quantidade: number;
   valorUnitario?: number;
   lancadoPor: string;

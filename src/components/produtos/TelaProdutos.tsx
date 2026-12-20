@@ -1,5 +1,6 @@
 "use client";
 
+import { BotaoRelatorio } from "@/components/relatorios/RelatorioDoCatalogo";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FormularioProduto } from "@/components/produtos/FormularioProduto";
 import { TelaModulo } from "@/components/erp/TelaModulo";
@@ -72,9 +73,12 @@ export function TelaProdutos() {
       titulo="Produtos"
       icone={ICONE}
       acoes={
-        <Button tamanho="sm" onClick={() => setEditando("novo")} disabled={somenteLeitura} title={somenteLeitura ? "Somente leitura: seu teste ou assinatura não está ativo." : undefined}>
-          + Novo produto
-        </Button>
+        <>
+          <Button tamanho="sm" onClick={() => setEditando("novo")} disabled={somenteLeitura} title={somenteLeitura ? "Somente leitura: seu teste ou assinatura não está ativo." : undefined}>
+            + Novo produto
+          </Button>
+          <BotaoRelatorio chave="produtos" />
+        </>
       }
     >
       <Card className="grid grid-cols-2 gap-x-3 gap-y-2 p-3 md:grid-cols-5">

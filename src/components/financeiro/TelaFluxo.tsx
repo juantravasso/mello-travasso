@@ -1,5 +1,6 @@
 "use client";
 
+import { useRelatorio } from "@/components/relatorios/useRelatorio";
 import { useEffect, useState } from "react";
 import { Relatorio } from "@/components/erp/Relatorio";
 import { TelaModulo } from "@/components/erp/TelaModulo";
@@ -31,7 +32,7 @@ export function TelaFluxo() {
   const [ate, setAte] = useState(() => daqui(60));
   const [por, setPor] = useState<"dia" | "mes">("dia");
   const [fluxo, setFluxo] = useState<FluxoDeCaixa | null>(null);
-  const [relatorio, setRelatorio] = useState(false);
+  const [relatorio, setRelatorio] = useRelatorio();
   const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {

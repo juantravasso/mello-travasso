@@ -1,5 +1,6 @@
 "use client";
 
+import { useRelatorio } from "@/components/relatorios/useRelatorio";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Relatorio } from "@/components/erp/Relatorio";
@@ -29,7 +30,7 @@ export function TelaRentabilidade() {
   const router = useRouter();
   const [projetos, setProjetos] = useState<ProjetoRentavel[] | null>(null);
   const [filtro, setFiltro] = useState<"" | "andamento" | "concluido">("");
-  const [relatorio, setRelatorio] = useState(false);
+  const [relatorio, setRelatorio] = useRelatorio();
   const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {

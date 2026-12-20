@@ -20,6 +20,8 @@ export function Relatorio<T extends { id: string }>({
   colunas,
   linhas,
   resumo,
+  filtros,
+  carregando,
   onFechar,
 }: {
   titulo: string;
@@ -27,6 +29,9 @@ export function Relatorio<T extends { id: string }>({
   colunas: ColunaRelatorio<T>[];
   linhas: T[];
   resumo?: ReactNode;
+  /** Controles (período) que não vão para o papel. */
+  filtros?: ReactNode;
+  carregando?: boolean;
   onFechar: () => void;
 }) {
   const [ocultas, setOcultas] = useState<ReadonlySet<string>>(new Set());
@@ -42,13 +47,14 @@ export function Relatorio<T extends { id: string }>({
     <div role="dialog" aria-modal="true" aria-label={titulo} className="folha-relatorio fixed inset-0 z-[70] overflow-auto bg-background p-4 text-foreground">
       <div className="mx-auto flex max-w-4xl flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2 print:hidden">
-          <Button onClick={() => window.print()} disabled={visiveis.length === 0}>
+          <Button onClick={() => window.print()} disabled={carregando || visiveis.length === 0}>
             Imprimir ou salvar PDF
           </Button>
           <Button variante="outline" onClick={onFechar}>
             Fechar
           </Button>
         </div>
+        {filtros && <div className="print:hidden">{filtros}</div>}
         <fieldset className="flex flex-wrap gap-x-4 gap-y-1 text-sm print:hidden">
           <legend className="mb-1 font-medium">Colunas</legend>
           {colunas.map((c) => (
@@ -86,7 +92,7 @@ export function Relatorio<T extends { id: string }>({
               ))}
             </tbody>
           </table>
-          {linhas.length === 0 && <p className="py-3 text-sm text-muted">Nada no período.</p>}
+          {linhas.length === 0 && <p className="py-3 text-sm text-muted">{carregando ? "Gerando…" : "Nada no período."}</p>}
         </div>
       </div>
     </div>,

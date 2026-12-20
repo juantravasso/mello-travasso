@@ -1,5 +1,6 @@
 "use client";
 
+import { BotaoRelatorio } from "@/components/relatorios/RelatorioDoCatalogo";
 import { useState } from "react";
 import { FornecedorCard } from "./FornecedorCard";
 import { FornecedorForm } from "./FornecedorForm";
@@ -85,9 +86,12 @@ export function TelaFornecedores() {
       titulo="Fornecedores"
       icone={ICONE}
       acoes={
-        <Button tamanho="sm" onClick={() => abrir("novo")} disabled={somenteLeitura} title={somenteLeitura ? "Somente leitura: seu teste ou assinatura não está ativo." : undefined}>
-          + Novo fornecedor
-        </Button>
+        <>
+          <Button tamanho="sm" onClick={() => abrir("novo")} disabled={somenteLeitura} title={somenteLeitura ? "Somente leitura: seu teste ou assinatura não está ativo." : undefined}>
+            + Novo fornecedor
+          </Button>
+          <BotaoRelatorio chave="fornecedores" />
+        </>
       }
     >
       <Card className="grid grid-cols-2 gap-x-3 gap-y-2 p-3 md:grid-cols-4">

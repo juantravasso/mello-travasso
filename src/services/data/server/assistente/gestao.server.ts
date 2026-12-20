@@ -10,9 +10,10 @@ import * as contas from "../contasCore.server";
 import { listarOrcamentos } from "../orcamentosCore.server";
 import { resultadoDoPeriodo } from "../financeiroCore.server";
 import { listarNotas } from "../notaServicoCore.server";
+import { desempenhoDoUsuario } from "../relatoriosCore.server";
 import { custosTransferidosPorProjeto } from "../depositoCore.server";
 import { definirResumoDiario } from "../whatsappCore.server";
-import { citar, ferramenta, PedidoIncompleto, type Ferramenta } from "./ferramentas.server";
+import { citar, data, ferramenta, PedidoIncompleto, type Ferramenta } from "./ferramentas.server";
 import { deCentavosOpcional } from "@/lib/centavos";
 
 // Consultas de gestão pelo assistente: quem deve à empresa, margem dos projetos e estoque. Só leitura, pelas mesmas
@@ -261,6 +262,31 @@ const consultarNotas = ferramenta({
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+const desempenhoVendas = ferramenta({
+  nome: "desempenho_vendas",
+  descricao:
+    "Quanto cada pessoa da equipe aprovou em orçamentos no período (para comissão e meta). Use para: quanto o João vendeu este mês, quem vendeu mais. Sem período = do dia 1º até hoje.",
+  entrada: z.object({ de: data.optional(), ate: data.optional() }).strict(),
+  // Lista vazia: só o responsável pela empresa (o dono passa por qualquer módulo).
+  modulos: [],
+  async executar(ctx, a) {
+    const de = a.de ?? `${ctx.hoje.slice(0, 8)}01`;
+    const ate = a.ate ?? ctx.hoje;
+    const usuarios = await prisma.usuario.findMany({ where: { empresaId: ctx.contas.empresaId }, select: { id: true, nome: true } });
+    const pessoas = await Promise.all(usuarios.map(async (u) => ({ nome: u.nome, d: await desempenhoDoUsuario(ctx.contas.empresaId, u.id, de, ate) })));
+    return {
+      dados: {
+        periodo: { de, ate },
+        pessoas: pessoas
+          .map(({ nome, d }) => ({ nome, aprovados: d.aprovados, valorAprovado: arred(d.valorAprovado), emAberto: d.emAberto, valorEmAberto: arred(d.valorEmAberto), recusados: d.recusados }))
+          .sort((x, y) => y.valorAprovado - x.valorAprovado),
+      },
+    };
+  },
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+
 const resumoDiario = ferramenta({
   nome: "resumo_diario",
   descricao: `Liga ou desliga o resumo do dia pelo WhatsApp (às ${HORA_RESUMO_DIARIO}h: o que vence hoje, atrasadas e agenda; dia sem nada não manda). Grava na hora: é preferência da própria pessoa. "parar resumo diário" desliga.`,
@@ -272,4 +298,4 @@ const resumoDiario = ferramenta({
   },
 });
 
-export const FERRAMENTAS_DE_GESTAO: readonly Ferramenta[] = [quemMeDeve, margemProjeto, consultarEstoque, consultarOrcamentos, resultadoDre, consultarNotas, resumoDiario] as readonly Ferramenta[];
+export const FERRAMENTAS_DE_GESTAO: readonly Ferramenta[] = [quemMeDeve, margemProjeto, consultarEstoque, consultarOrcamentos, resultadoDre, consultarNotas, desempenhoVendas, resumoDiario] as readonly Ferramenta[];

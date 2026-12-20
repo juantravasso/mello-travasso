@@ -2099,6 +2099,7 @@ model Orcamento {
   motivoRecusa      String?
   /// Projeto criado ou usado na aprovação.
   obraId            String?
+  criadoPorId       String?
   criadoPorNome     String
   criadoEm          String
   atualizadoEm      String

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRelatorio } from "@/components/relatorios/useRelatorio";
 import { emAba } from "@/components/layout/AbasContext";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -46,7 +47,7 @@ function ComprasPage() {
   const [status, setStatus] = useState<StatusCompra | "">("");
   const [lista, setLista] = useState<ListaCompras | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [relatorio, setRelatorio] = useState(false);
+  const [relatorio, setRelatorio] = useRelatorio();
 
   const carregar = useCallback(async () => {
     setErro(null);

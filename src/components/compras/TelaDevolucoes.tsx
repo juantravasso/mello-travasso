@@ -1,5 +1,6 @@
 "use client";
 
+import { useRelatorio } from "@/components/relatorios/useRelatorio";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -42,7 +43,7 @@ export function TelaDevolucoes() {
   const router = useRouter();
   const [lista, setLista] = useState<DevolucaoResumo[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [relatorio, setRelatorio] = useState(false);
+  const [relatorio, setRelatorio] = useRelatorio();
 
   useEffect(() => {
     void listarDevolucoes()

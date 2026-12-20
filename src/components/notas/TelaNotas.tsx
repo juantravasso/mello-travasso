@@ -1,5 +1,6 @@
 "use client";
 
+import { useRelatorio } from "@/components/relatorios/useRelatorio";
 import { useCallback, useEffect, useState } from "react";
 import { Relatorio } from "@/components/erp/Relatorio";
 import { TabelaCadastro, type Coluna } from "@/components/erp/TabelaCadastro";
@@ -47,7 +48,7 @@ export function TelaNotas() {
   const [filtro, setFiltro] = useState<StatusNota | "">("");
   const [aberta, setAberta] = useState<NotaResumo | null>(null);
   const [nova, setNova] = useState(false);
-  const [relatorio, setRelatorio] = useState(false);
+  const [relatorio, setRelatorio] = useRelatorio();
   const [erro, setErro] = useState<string | null>(null);
   const [versao, setVersao] = useState(0);
   const atualizar = useCallback(() => setVersao((v) => v + 1), []);

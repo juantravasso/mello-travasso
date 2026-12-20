@@ -234,7 +234,7 @@ async function main(): Promise<void> {
     assert.equal(r2.is_error, true);
     const a = await acoes(c.usuarioId);
     assert.deepEqual(a.map((x) => [x.ferramenta, x.status]).sort(), [["apagar_tudo", "negada"], ["listar_contas", "invalida"]]);
-    assert.deepEqual(f.pedidos[0].tools.map((t) => t.name), ["listar_contas", "resumo_financeiro", "detalhar_conta", "saldo_bancario", "quem_me_deve", "margem_projeto", "consultar_estoque", "consultar_orcamentos", "resultado_dre", "consultar_notas_fiscais", "resumo_diario", "lancar_conta", "dar_baixa", "alterar_conta", "cancelar_conta", "criar_projeto", "encerrar_projeto", "listar_compromissos", "criar_lembrete", "avisar_antes", "cancelar_compromisso"]);
+    assert.deepEqual(f.pedidos[0].tools.map((t) => t.name), ["listar_contas", "resumo_financeiro", "detalhar_conta", "saldo_bancario", "quem_me_deve", "margem_projeto", "consultar_estoque", "consultar_orcamentos", "resultado_dre", "consultar_notas_fiscais", "desempenho_vendas", "resumo_diario", "lancar_conta", "dar_baixa", "alterar_conta", "cancelar_conta", "criar_projeto", "encerrar_projeto", "listar_compromissos", "criar_lembrete", "avisar_antes", "cancelar_compromisso"]);
   });
 
   await teste("7. falar com atendente: robô fica quieto; ASSISTENTE devolve; resposta do atendente no aparelho renova", async () => {
@@ -830,6 +830,18 @@ async function main(): Promise<void> {
     const f2 = falsos([{ texto: "ok" }]);
     await conversarComAssistente(msg(sem.chatId, "e a nota?"), f2);
     assert.ok(!f2.pedidos[0].tools.some((t) => t.name === "consultar_notas_fiscais"));
+  });
+
+  await teste("30f. vendas por pessoa: só o responsável enxerga a ferramenta", async () => {
+    const c = await criarConta();
+    const f = falsos([{ ferramentas: [{ nome: "desempenho_vendas", args: {} }] }, { texto: "ok" }]);
+    await conversarComAssistente(msg(c.chatId, "quanto cada um vendeu?"), f);
+    assert.equal((dadosDe(f.resultados()[0]) as { pessoas: { valorAprovado: number }[] }).pessoas[0].valorAprovado, 0);
+
+    const membro = await criarConta({ papel: "membro", modulos: ["orcamentos"] });
+    const f2 = falsos([{ texto: "ok" }]);
+    await conversarComAssistente(msg(membro.chatId, "quanto vendi?"), f2);
+    assert.ok(!f2.pedidos[0].tools.some((t) => t.name === "desempenho_vendas"));
   });
 
   await teste("31. boleto: valor e vencimento saem do código; SIM grava com a linha; o mesmo boleto de novo e dígito errado são recusados", async () => {

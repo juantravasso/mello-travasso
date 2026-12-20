@@ -1,5 +1,6 @@
 "use client";
 
+import { useRelatorio } from "@/components/relatorios/useRelatorio";
 import { useCallback, useEffect, useState } from "react";
 import { Relatorio, type ColunaRelatorio } from "@/components/erp/Relatorio";
 import { TelaModulo } from "@/components/erp/TelaModulo";
@@ -52,6 +53,7 @@ export function TelaBancos() {
   const [ate, setAte] = useState(hojeISO());
   const [extrato, setExtrato] = useState<ExtratoBancario | null>(null);
   const [janela, setJanela] = useState<Janela | null>(null);
+  const [pedido, setPedido] = useRelatorio();
   const [erro, setErro] = useState<string | null>(null);
   const [versao, setVersao] = useState(0);
 
@@ -348,7 +350,7 @@ export function TelaBancos() {
           </div>
         </Modal>
       )}
-      {janela?.tipo === "relatorio" && extrato && conta && (
+      {(pedido || janela?.tipo === "relatorio") && extrato && conta && (
         <Relatorio
           titulo={`Extrato · ${conta.nome}`}
           subtitulo={`${formatarData(de)} a ${formatarData(ate)}`}
@@ -359,7 +361,10 @@ export function TelaBancos() {
               Saldo anterior {reais(extrato.saldoAnterior)} · Entradas {reais(extrato.entradas)} · Saídas {reais(extrato.saidas)} · Saldo no fim {reais(extrato.saldoFinal)}
             </p>
           }
-          onFechar={fechar}
+          onFechar={() => {
+            setPedido(false);
+            setJanela(null);
+          }}
         />
       )}
     </TelaModulo>

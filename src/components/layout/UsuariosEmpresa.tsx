@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EnviarAcessoWhatsapp } from "./EnviarAcessoWhatsapp";
+import { DesempenhoUsuario } from "@/components/relatorios/DesempenhoUsuario";
 import { SeletorModulos } from "./SeletorModulos";
 
 const SITUACAO: Record<SituacaoUsuarioEmpresa, { rotulo: string; tom: "success" | "warning" | "danger" | "neutral" }> = {
@@ -30,7 +31,7 @@ const SITUACAO: Record<SituacaoUsuarioEmpresa, { rotulo: string; tom: "success" 
 type Painel = { usuarioId: string; tipo: "redefinir" | "modulos" } | null;
 
 const COLUNAS: Coluna<UsuarioEmpresaItem>[] = [
-  { titulo: "Nome", celula: (u) => (u.voce ? `${u.nome} (você)` : u.nome), valor: (u) => u.nome },
+  { titulo: "Nome", celula: (u) => <span className="text-primary">{u.voce ? `${u.nome} (você)` : u.nome}</span>, valor: (u) => u.nome },
   { titulo: "Usuário", celula: (u) => <span className="font-mono">{u.usuario ?? "—"}</span>, valor: (u) => u.usuario ?? "" },
   { titulo: "Acesso", celula: (u) => (u.papel === "dono" ? "Tudo (responsável)" : resumoModulos(u.modulos)), valor: (u) => (u.papel === "dono" ? 99 : u.modulos.length) },
   { titulo: "Situação", celula: (u) => <Badge tom={SITUACAO[u.situacao].tom}>{SITUACAO[u.situacao].rotulo}</Badge>, valor: (u) => SITUACAO[u.situacao].rotulo },
@@ -45,6 +46,7 @@ export function UsuariosEmpresa() {
   const [painel, setPainel] = useState<Painel>(null);
   const [abertoId, setAbertoId] = useState<string | null>(null);
   const [incluindo, setIncluindo] = useState(false);
+  const [desempenho, setDesempenho] = useState<UsuarioEmpresaItem | null>(null);
   const [acessoNovo, setAcessoNovo] = useState<{ titulo: string; acesso: AcessoTemporario } | null>(null);
   const quadroDoAcesso = useRef<HTMLDivElement>(null);
 
@@ -149,6 +151,7 @@ export function UsuariosEmpresa() {
           colunas={COLUNAS}
           principal={0}
           aoAbrir={abrir}
+          aoClicarPrincipal={setDesempenho}
           cartao={(u) => (
             <button type="button" className="w-full text-left" onClick={() => abrir(u)}>
               <Card className="flex flex-col gap-1 p-3">
@@ -163,9 +166,32 @@ export function UsuariosEmpresa() {
         />
       )}
 
+      {desempenho && (
+        <DesempenhoUsuario
+          usuarioId={desempenho.id}
+          nome={desempenho.nome}
+          onFechar={() => setDesempenho(null)}
+          aoGerenciar={() => {
+            setDesempenho(null);
+            abrir(desempenho);
+          }}
+        />
+      )}
+
       {aberto && lista && (
         <Modal titulo={aberto.nome} onFechar={() => setAbertoId(null)}>
           {avisoDeErro}
+          <Button
+            tamanho="sm"
+            variante="outline"
+            className="mb-2"
+            onClick={() => {
+              setAbertoId(null);
+              setDesempenho(aberto);
+            }}
+          >
+            Ver desempenho
+          </Button>
           <ul>
             <LinhaUsuario
               usuario={aberto}

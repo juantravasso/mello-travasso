@@ -1,5 +1,6 @@
 "use client";
 
+import { BotaoRelatorio } from "@/components/relatorios/RelatorioDoCatalogo";
 import { emAba } from "@/components/layout/AbasContext";
 import Link from "next/link";
 import { useState } from "react";
@@ -18,11 +19,14 @@ function FuncionariosPage() {
       <PageHeader
         titulo="Funcionários"
         acao={
-          <Link href="/funcionarios/novo">
-            <Button tamanho="sm" variante="outline">
-              Cadastrar manualmente
-            </Button>
-          </Link>
+          <div className="flex gap-2">
+            <BotaoRelatorio chave="funcionarios" />
+            <Link href="/funcionarios/novo">
+              <Button tamanho="sm" variante="outline">
+                Cadastrar manualmente
+              </Button>
+            </Link>
+          </div>
         }
       />
       <ConvitesFuncionario aoAprovar={() => setVersao((v) => v + 1)} somenteLeitura={somenteLeitura} />

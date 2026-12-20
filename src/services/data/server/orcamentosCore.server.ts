@@ -16,6 +16,7 @@ import { ErroDeNegocio } from "./resultado.server";
 export interface ContextoOrcamento {
   empresaId: string;
   nome: string;
+  usuarioId?: string;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -155,7 +156,7 @@ export async function salvarOrcamento(ctx: ContextoOrcamento, entrada: unknown, 
           } else {
             const ultimo = await tx.orcamento.aggregate({ where: { empresaId: ctx.empresaId }, _max: { numero: true } });
             const novo = await tx.orcamento.create({
-              data: { ...campos, empresaId: ctx.empresaId, numero: (ultimo._max.numero ?? 0) + 1, criadoPorNome: ctx.nome, criadoEm: agora },
+              data: { ...campos, empresaId: ctx.empresaId, numero: (ultimo._max.numero ?? 0) + 1, criadoPorId: ctx.usuarioId, criadoPorNome: ctx.nome, criadoEm: agora },
               select: { id: true },
             });
             orcamentoId = novo.id;

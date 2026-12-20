@@ -1,5 +1,6 @@
 "use client";
 
+import { BotaoRelatorio } from "@/components/relatorios/RelatorioDoCatalogo";
 import { emAba } from "@/components/layout/AbasContext";
 import Link from "next/link";
 import { ObrasLista } from "@/components/obras/ObrasLista";
@@ -12,9 +13,12 @@ function ObrasPage() {
       <PageHeader
         titulo="Projetos"
         acao={
-          <Link href="/obras/novo">
-            <Button tamanho="sm">+ Novo projeto</Button>
-          </Link>
+          <div className="flex gap-2">
+            <BotaoRelatorio chave="projetos" />
+            <Link href="/obras/novo">
+              <Button tamanho="sm">+ Novo projeto</Button>
+            </Link>
+          </div>
         }
       />
       <ObrasLista />

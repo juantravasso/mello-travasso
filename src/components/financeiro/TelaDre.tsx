@@ -1,5 +1,6 @@
 "use client";
 
+import { useRelatorio } from "@/components/relatorios/useRelatorio";
 import { Fragment, useEffect, useState } from "react";
 import { Relatorio } from "@/components/erp/Relatorio";
 import { TelaModulo } from "@/components/erp/TelaModulo";
@@ -23,7 +24,7 @@ export function TelaDre() {
   const [regime, setRegime] = useState<Regime>("competencia");
   const [resultado, setResultado] = useState<ResultadoDoPeriodo | null>(null);
   const [aberta, setAberta] = useState<string | null>(null);
-  const [relatorio, setRelatorio] = useState(false);
+  const [relatorio, setRelatorio] = useRelatorio();
   const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {

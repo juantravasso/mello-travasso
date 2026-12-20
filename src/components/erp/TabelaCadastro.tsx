@@ -23,6 +23,7 @@ export function TabelaCadastro<T extends { id: string }>({
   principal,
   cartao,
   aoAbrir,
+  aoClicarPrincipal = aoAbrir,
 }: {
   linhas: T[];
   colunas: Coluna<T>[];
@@ -30,6 +31,8 @@ export function TabelaCadastro<T extends { id: string }>({
   principal: number;
   cartao: (linha: T) => ReactNode;
   aoAbrir: (linha: T) => void;
+  /** Quando clicar no nome faz outra coisa que abrir (o duplo clique e o Enter continuam abrindo). */
+  aoClicarPrincipal?: (linha: T) => void;
 }) {
   const [ordem, setOrdem] = useState<{ titulo: string; direcao: "asc" | "desc" } | null>(null);
   const valor = colunas.find((c) => c.titulo === ordem?.titulo)?.valor;
@@ -76,7 +79,7 @@ export function TabelaCadastro<T extends { id: string }>({
                 {colunas.map((c, j) => (
                   <td key={c.titulo} className={`px-1.5 py-2 ${alinhamento(c)}`}>
                     {j === principal ? (
-                      <button type="button" onClick={() => aoAbrir(linha)} className="text-left font-medium hover:text-primary">
+                      <button type="button" onClick={() => aoClicarPrincipal(linha)} className="text-left font-medium hover:text-primary">
                         {c.celula(linha)}
                       </button>
                     ) : (

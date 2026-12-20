@@ -11,11 +11,11 @@ import { ErroDeNegocio, executar } from "./resultado.server";
 
 const ler = async () => {
   const s = await exigirGestaoAction("orcamentos");
-  return { empresaId: s.empresaId, nome: s.nome };
+  return { empresaId: s.empresaId, nome: s.nome, usuarioId: s.usuarioId };
 };
 const escrever = async () => {
   const s = await exigirGestaoEscritaAction("orcamentos");
-  return { empresaId: s.empresaId, nome: s.nome };
+  return { empresaId: s.empresaId, nome: s.nome, usuarioId: s.usuarioId };
 };
 
 export async function listarOrcamentos(): Promise<ResultadoAction<ResumoOrcamento[]>> {

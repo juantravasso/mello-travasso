@@ -1,5 +1,6 @@
 "use client";
 
+import { useRelatorio } from "@/components/relatorios/useRelatorio";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Relatorio, type ColunaRelatorio } from "@/components/erp/Relatorio";
@@ -60,7 +61,7 @@ export function TelaEstoque() {
   const [movendo, setMovendo] = useState<{ tipo: TipoMovimentacao; ids: string[] } | null>(null);
   const [historico, setHistorico] = useState<{ produto: Linha; linhas: LancamentoDeEstoque[] | null } | null>(null);
   const [editando, setEditando] = useState<Deposito | "novo" | null>(null);
-  const [relatorio, setRelatorio] = useState(false);
+  const [relatorio, setRelatorio] = useRelatorio();
   const [aviso, setAviso] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [versao, setVersao] = useState(0);

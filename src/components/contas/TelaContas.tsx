@@ -1,5 +1,6 @@
 "use client";
 
+import { BotaoRelatorio } from "@/components/relatorios/RelatorioDoCatalogo";
 import { useMemo, useState } from "react";
 import type { MouseEvent } from "react";
 import Link from "next/link";
@@ -120,9 +121,12 @@ export function TelaContas({ tipo }: { tipo: TipoConta }) {
       titulo={pagar ? "Contas a pagar" : "Contas a receber"}
       icone={ICONE}
       acoes={
-        <Button tamanho="sm" onClick={() => setLancando(true)} disabled={somenteLeitura} title={somenteLeitura ? "Somente leitura: seu teste ou assinatura não está ativo." : undefined}>
-          + Lançar conta
-        </Button>
+        <>
+          <Button tamanho="sm" onClick={() => setLancando(true)} disabled={somenteLeitura} title={somenteLeitura ? "Somente leitura: seu teste ou assinatura não está ativo." : undefined}>
+            + Lançar conta
+          </Button>
+          <BotaoRelatorio chave={pagar ? "contas-a-pagar" : "contas-a-receber"} />
+        </>
       }
     >
       <Card className="flex flex-col gap-3 p-3">

@@ -1,5 +1,6 @@
 "use client";
 
+import { BotaoRelatorio } from "@/components/relatorios/RelatorioDoCatalogo";
 import { useEffect, useState } from "react";
 import type { Cliente, FiltrosCliente, IndicativoIE, MoedaCliente, TipoPessoaCliente } from "@/types";
 import { useClientes } from "@/hooks/useClientes";
@@ -81,14 +82,17 @@ export function ClientesLista() {
       titulo="Clientes"
       icone={ICONE}
       acoes={
-        <Button
-          tamanho="sm"
-          onClick={() => setModalNovoAberto(true)}
-          disabled={somenteLeitura}
-          title={somenteLeitura ? "Somente leitura: seu teste ou assinatura não está ativo. Os dados continuam disponíveis para consulta." : undefined}
-        >
-          + Novo cliente
-        </Button>
+        <>
+          <Button
+            tamanho="sm"
+            onClick={() => setModalNovoAberto(true)}
+            disabled={somenteLeitura}
+            title={somenteLeitura ? "Somente leitura: seu teste ou assinatura não está ativo. Os dados continuam disponíveis para consulta." : undefined}
+          >
+            + Novo cliente
+          </Button>
+          <BotaoRelatorio chave="clientes" />
+        </>
       }
     >
         <Card className="p-3">

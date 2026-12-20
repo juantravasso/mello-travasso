@@ -166,6 +166,9 @@ export function CompraLeitura({ compra }: { compra: CompraDetalhe }) {
             <Link href="/contas-a-pagar">
               <Button variante="outline">Ver contas a pagar</Button>
             </Link>
+            <Link href={`/etiquetas?compra=${compra.id}`}>
+              <Button variante="outline">Imprimir etiquetas</Button>
+            </Link>
             <Button variante="outline" onClick={() => void devolver()} disabled={ocupado}>
               Devolver ao fornecedor
             </Button>

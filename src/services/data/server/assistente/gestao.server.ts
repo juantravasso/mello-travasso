@@ -136,7 +136,7 @@ const margemProjeto = ferramenta({
 const consultarEstoque = ferramenta({
   nome: "consultar_estoque",
   descricao:
-    "Saldo de produtos no estoque: total e por local (Depósito e cada projeto), unidade, custo médio e estoque mínimo. Use para: quanto tenho de cimento, onde está o material, o que está acabando (abaixo_do_minimo). Só consulta.",
+    "Saldo de produtos no estoque: total e por local (Depósito e cada projeto), unidade, custo médio, preço de venda e estoque mínimo. Use para: quanto tenho de cimento, onde está o material, o que está acabando (abaixo_do_minimo). Só consulta.",
   entrada: z
     .object({
       busca: z.string().trim().min(2).max(80).optional().describe("Parte do nome ou SKU do produto"),
@@ -153,7 +153,7 @@ const consultarEstoque = ferramenta({
         ...(a.busca ? { OR: [{ nome: { contains: a.busca, mode: "insensitive" } }, { sku: { contains: a.busca, mode: "insensitive" } }] } : {}),
         ...(a.abaixo_do_minimo ? { estoqueMinimo: { not: null } } : {}),
       },
-      select: { id: true, nome: true, unidade: true, custoMedio: true, estoqueMinimo: true, saldos: { where: { quantidade: { not: 0 } }, select: { quantidade: true, obra: { select: { nome: true, ehDeposito: true } } } } },
+      select: { id: true, nome: true, unidade: true, custoMedio: true, precoVendaCentavos: true, estoqueMinimo: true, saldos: { where: { quantidade: { not: 0 } }, select: { quantidade: true, obra: { select: { nome: true, ehDeposito: true } } } } },
       orderBy: { nome: "asc" },
       take: 300,
     });
@@ -167,6 +167,7 @@ const consultarEstoque = ferramenta({
           estoqueMinimo: p.estoqueMinimo,
           abaixoDoMinimo: p.estoqueMinimo !== null && total < p.estoqueMinimo,
           custoMedio: p.custoMedio !== null ? arred(p.custoMedio) : null,
+          precoDeVenda: deCentavosOpcional(p.precoVendaCentavos) ?? null,
           porLocal: p.saldos.map((s) => ({ local: s.obra.nome, quantidade: s.quantidade })),
         };
       })

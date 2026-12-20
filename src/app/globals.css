@@ -199,3 +199,24 @@ body {
     color: #000 !important;
   }
 }
+
+/* Etiquetas: só aparecem na impressão, sozinhas na folha. */
+.folha-etiquetas {
+  display: none;
+}
+@media print {
+  body:has(> .folha-etiquetas) > :not(.folha-etiquetas) {
+    display: none !important;
+  }
+  .folha-etiquetas {
+    display: block;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .folha-etiquetas .folha-a4 {
+    break-after: page;
+  }
+  .folha-etiquetas .folha-a4:last-child {
+    break-after: auto;
+  }
+}

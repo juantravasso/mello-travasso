@@ -234,7 +234,7 @@ async function main(): Promise<void> {
     assert.equal(r2.is_error, true);
     const a = await acoes(c.usuarioId);
     assert.deepEqual(a.map((x) => [x.ferramenta, x.status]).sort(), [["apagar_tudo", "negada"], ["listar_contas", "invalida"]]);
-    assert.deepEqual(f.pedidos[0].tools.map((t) => t.name), ["listar_contas", "resumo_financeiro", "detalhar_conta", "saldo_bancario", "quem_me_deve", "margem_projeto", "consultar_estoque", "consultar_orcamentos", "resumo_diario", "lancar_conta", "dar_baixa", "alterar_conta", "cancelar_conta", "criar_projeto", "encerrar_projeto", "listar_compromissos", "criar_lembrete", "avisar_antes", "cancelar_compromisso"]);
+    assert.deepEqual(f.pedidos[0].tools.map((t) => t.name), ["listar_contas", "resumo_financeiro", "detalhar_conta", "saldo_bancario", "quem_me_deve", "margem_projeto", "consultar_estoque", "consultar_orcamentos", "resultado_dre", "resumo_diario", "lancar_conta", "dar_baixa", "alterar_conta", "cancelar_conta", "criar_projeto", "encerrar_projeto", "listar_compromissos", "criar_lembrete", "avisar_antes", "cancelar_compromisso"]);
   });
 
   await teste("7. falar com atendente: robô fica quieto; ASSISTENTE devolve; resposta do atendente no aparelho renova", async () => {
@@ -804,6 +804,20 @@ async function main(): Promise<void> {
     const f2 = falsos([{ texto: "ok" }]);
     await conversarComAssistente(msg(sem.chatId, "e os orçamentos?"), f2);
     assert.ok(!f2.pedidos[0].tools.some((t) => t.name === "consultar_orcamentos"));
+  });
+
+  await teste("30d. DRE: lucro do período; sem o módulo Financeiro a ferramenta não aparece", async () => {
+    const c = await criarConta();
+    await prisma.contaFinanceira.create({ data: { empresaId: c.empresaId, tipo: "receber", valorCentavos: 50_000, dataLancamento: "2026-01-10", dataVencimento: "2026-01-10", status: "em_aberto", favorecidoOuCliente: "Ana", descricao: "Serviço", categoria: "servicos", comprovanteUrl: "", criadoEm: iso(), atualizadoEm: iso() } });
+    const f = falsos([{ ferramentas: [{ nome: "resultado_dre", args: { de: "2026-01-01", ate: "2026-01-31" } }] }, { texto: "ok" }]);
+    await conversarComAssistente(msg(c.chatId, "qual foi o lucro de janeiro?"), f);
+    const d = dadosDe(f.resultados()[0]) as { lucroLiquido: number; receitaLiquida: number };
+    assert.deepEqual([d.receitaLiquida, d.lucroLiquido], [500, 500]);
+
+    const sem = await criarConta({ papel: "membro", modulos: ["contas_pagar"] });
+    const f2 = falsos([{ texto: "ok" }]);
+    await conversarComAssistente(msg(sem.chatId, "e o lucro?"), f2);
+    assert.ok(!f2.pedidos[0].tools.some((t) => t.name === "resultado_dre"));
   });
 
   await teste("31. boleto: valor e vencimento saem do código; SIM grava com a linha; o mesmo boleto de novo e dígito errado são recusados", async () => {

@@ -21,6 +21,8 @@ export interface LinhaExtrato {
   pessoa: string;
   /** Com sinal: positivo entra na conta, negativo sai. */
   centavos: number;
+  /** Já conferida com o extrato do banco. */
+  conferido?: boolean;
 }
 
 export interface Extrato {

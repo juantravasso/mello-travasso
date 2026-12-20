@@ -14,7 +14,7 @@ import { Select } from "@/components/ui/Select";
 import { formatarData, formatarMoeda, hojeISO } from "@/lib/formatadores";
 import { mensagemDeErro } from "@/lib/mensagemErroAcao";
 import { obrasRepositorio } from "@/services/data";
-import { carregarExtrato, carregarPainelBancos, definirContaDaBaixa, estornarMovimentoBancario } from "@/services/data/server/bancosActions";
+import { carregarExtrato, carregarPainelBancos, conferirExtrato, definirContaDaBaixa, estornarMovimentoBancario } from "@/services/data/server/bancosActions";
 import type { ContaBancariaResumo, ExtratoBancario, Obra, PainelBancos } from "@/types";
 
 const ICONE = (
@@ -38,6 +38,7 @@ const COLUNAS: ColunaRelatorio<Linha>[] = [
   { titulo: "Quem", celula: (l) => l.pessoa },
   { titulo: "Valor", celula: (l) => comSinal(l.centavos), alinhar: "direita" },
   { titulo: "Saldo", celula: (l) => reais(l.saldo), alinhar: "direita" },
+  { titulo: "Conferido", celula: (l) => (l.conferido ? "sim" : "") },
 ];
 
 type Janela = { tipo: "conta"; conta?: ContaBancariaResumo; dinheiro?: boolean } | { tipo: "entrada" | "saida" | "transferencia" | "relatorio" } | { tipo: "estorno"; linha: Linha };
@@ -103,6 +104,15 @@ export function TelaBancos() {
     atualizar();
   };
   const inicialDoLancamento = conta?.ativa ? conta.id : "";
+
+  async function conferir(ids: string[], conferido: boolean) {
+    if (!ids.length) return;
+    // Marca na hora; a releitura abaixo acerta o saldo conferido e desfaz se o servidor recusar.
+    setExtrato((e) => e && { ...e, linhas: e.linhas.map((l) => (ids.includes(l.id) ? { ...l, conferido } : l)) });
+    const r = await conferirExtrato(escolhida, ids, conferido).catch((e) => ({ ok: false as const, mensagem: mensagemDeErro(e) }));
+    if (!r.ok) setErro(r.mensagem);
+    atualizar();
+  }
 
   async function colocarNaConta(lancamentoId: string, contaId: string) {
     if (!contaId) return;
@@ -229,13 +239,32 @@ export function TelaBancos() {
                     <dt>Saldo no fim</dt>
                     <dd>{reais(extrato.saldoFinal)}</dd>
                   </div>
+                  <div className="flex gap-1.5">
+                    <dt className="text-muted">Conferido com o banco</dt>
+                    <dd>{reais(extrato.saldoConferido)}</dd>
+                  </div>
                 </dl>
                 {extrato.linhas.length === 0 ? (
                   <p className="text-sm text-muted">Nada no período. O extrato começa no saldo inicial, em {conta && formatarData(conta.dataSaldoInicial)}.</p>
                 ) : (
                   <ul className="divide-y divide-border">
+                    {!somenteLeitura && extrato.linhas.some((l) => !l.conferido) && (
+                      <li className="py-1">
+                        <Button variante="ghost" tamanho="sm" onClick={() => void conferir(extrato.linhas.filter((l) => !l.conferido).map((l) => l.id), true)}>
+                          Marcar todas do período como conferidas
+                        </Button>
+                      </li>
+                    )}
                     {extrato.linhas.map((l) => (
                       <li key={l.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+                        <input
+                          type="checkbox"
+                          className="size-5"
+                          aria-label={`Conferido com o banco: ${l.descricao}`}
+                          checked={l.conferido ?? false}
+                          disabled={somenteLeitura}
+                          onChange={(e) => void conferir([l.id], e.target.checked)}
+                        />
                         <span className="w-20 tabular-nums text-muted">{formatarData(l.data)}</span>
                         <span className="min-w-0 flex-1 basis-48">
                           <span className="block truncate font-medium">{l.descricao}</span>

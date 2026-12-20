@@ -107,6 +107,16 @@ export const AJUDAS: Record<ModuloChave, ConteudoAjuda> = {
     exemplo: "Pintura de um apartamento por R$ 4.800 em 3 parcelas: ao aprovar, o Elo cria o projeto e lança os três recebimentos.",
     acao: { rotulo: "Abrir os orçamentos", href: "/orcamentos" },
   },
+  financeiro: {
+    chave: "financeiro",
+    titulo: "Financeiro",
+    oQueE: "O painel do dinheiro da empresa: saldo, fluxo de caixa, resultado (DRE) e margem de cada projeto.",
+    problema: "Ter dinheiro na conta não diz se o mês deu lucro, nem se vai faltar daqui a três semanas.",
+    beneficios: ["Mostra o menor saldo previsto nos próximos 30 dias.", "Separa lucro (competência) do que entrou de fato (caixa)."],
+    passos: ["Lance as contas com a categoria certa.", "Abra o DRE e escolha o período.", "No fluxo de caixa, veja o que vence e o saldo projetado."],
+    exemplo: "Em novembro a empresa faturou R$ 40 mil e lucrou R$ 9 mil, mas o fluxo mostra o saldo negativo no dia 12: dá tempo de cobrar antes.",
+    acao: { rotulo: "Abrir o financeiro", href: "/financeiro" },
+  },
   funcionarios: {
     chave: "funcionarios",
     titulo: "Funcionários",

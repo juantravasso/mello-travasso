@@ -8,6 +8,7 @@ import { calcularResumoFinanceiro, margemDoProjeto } from "@/lib/resumoFinanceir
 import type { ContaFinanceira, Obra } from "@/types";
 import * as contas from "../contasCore.server";
 import { listarOrcamentos } from "../orcamentosCore.server";
+import { resultadoDoPeriodo } from "../financeiroCore.server";
 import { custosTransferidosPorProjeto } from "../depositoCore.server";
 import { definirResumoDiario } from "../whatsappCore.server";
 import { citar, ferramenta, PedidoIncompleto, type Ferramenta } from "./ferramentas.server";
@@ -208,6 +209,37 @@ const consultarOrcamentos = ferramenta({
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+const resultadoDre = ferramenta({
+  nome: "resultado_dre",
+  descricao:
+    "DRE (resultado) da empresa num período: receita líquida, lucro, margem e as linhas. Use para: qual foi o lucro do mês, quanto sobrou, como está o resultado. regime competencia (mês do lançamento, padrão) ou caixa (quando foi pago ou recebido). Para quanto entrou e saiu use resumo_financeiro.",
+  entrada: z
+    .object({
+      de: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Primeiro dia, AAAA-MM-DD"),
+      ate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Último dia, AAAA-MM-DD"),
+      regime: z.enum(["competencia", "caixa"]).default("competencia"),
+    })
+    .strict()
+    .refine((a) => a.de <= a.ate, "período inválido"),
+  modulos: ["financeiro"],
+  async executar(ctx, a) {
+    const r = await resultadoDoPeriodo(ctx.contas.empresaId, a.de, a.ate, a.regime);
+    return {
+      dados: {
+        regime: a.regime,
+        receitaLiquida: r.dre.receitaLiquida / 100,
+        lucroLiquido: r.dre.lucro / 100,
+        margemPercentual: r.dre.margem,
+        lucroDoPeriodoAnterior: r.anterior.lucro / 100,
+        linhas: r.dre.linhas.map((l) => ({ nome: l.nome, valor: l.centavos / 100 })),
+        aviso: r.dre.semClassificacao ? "Há lançamentos sem classificação no plano de contas. Diga isso." : null,
+      },
+    };
+  },
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+
 const resumoDiario = ferramenta({
   nome: "resumo_diario",
   descricao: `Liga ou desliga o resumo do dia pelo WhatsApp (às ${HORA_RESUMO_DIARIO}h: o que vence hoje, atrasadas e agenda; dia sem nada não manda). Grava na hora: é preferência da própria pessoa. "parar resumo diário" desliga.`,
@@ -219,4 +251,4 @@ const resumoDiario = ferramenta({
   },
 });
 
-export const FERRAMENTAS_DE_GESTAO: readonly Ferramenta[] = [quemMeDeve, margemProjeto, consultarEstoque, consultarOrcamentos, resumoDiario] as readonly Ferramenta[];
+export const FERRAMENTAS_DE_GESTAO: readonly Ferramenta[] = [quemMeDeve, margemProjeto, consultarEstoque, consultarOrcamentos, resultadoDre, resumoDiario] as readonly Ferramenta[];

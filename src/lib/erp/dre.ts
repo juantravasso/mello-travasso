@@ -13,6 +13,8 @@ export const LINHAS_DRE = [
   { chave: "desp_infraestrutura", grupo: "Despesas operacionais", nome: "Despesas com infraestrutura" },
   { chave: "desp_gerais", grupo: "Despesas operacionais", nome: "Despesas operacionais gerais" },
   { chave: "rendimentos", grupo: "Resultado financeiro", nome: "Rendimentos de aplicações" },
+  { chave: "juros_recebidos", grupo: "Resultado financeiro", nome: "Juros e multas recebidos" },
+  { chave: "descontos_obtidos", grupo: "Resultado financeiro", nome: "Descontos obtidos" },
   { chave: "juros_pagos", grupo: "Resultado financeiro", nome: "Juros, multas e encargos pagos" },
   { chave: "tarifas_bancarias", grupo: "Resultado financeiro", nome: "Tarifas bancárias" },
   { chave: "emprestimos", grupo: "Fora do DRE", nome: "Empréstimos e financiamentos" },

@@ -119,7 +119,35 @@ export async function carregarExtrato(contaBancariaId: string, de: string, ate: 
     const conta = await prisma.contaBancaria.findFirst({ where: { id: contaBancariaId, empresaId: sessao.empresaId } });
     if (!conta) throw new ErroDeNegocio("Conta bancária não encontrada.");
     const linhas = (await linhasPorConta(sessao.empresaId, conta.id)).get(conta.id) ?? [];
-    return montarExtrato(Number(conta.saldoInicialCentavos), conta.dataSaldoInicial, linhas, de, ate);
+    const conferidas = new Set((await prisma.conferenciaBancaria.findMany({ where: { empresaId: sessao.empresaId, contaBancariaId: conta.id }, select: { linhaId: true } })).map((c) => c.linhaId));
+    const marcadas = linhas.map((l) => ({ ...l, conferido: conferidas.has(l.id) }));
+    const inicial = Number(conta.saldoInicialCentavos);
+    return {
+      ...montarExtrato(inicial, conta.dataSaldoInicial, marcadas, de, ate),
+      saldoConferido: saldoDaConta(inicial, conta.dataSaldoInicial, marcadas.filter((l) => l.conferido && l.data <= ate)),
+    };
+  });
+}
+
+/** Marca (ou desmarca) linhas do extrato como conferidas com o banco. Não muda saldo nem lançamento. */
+export async function conferirExtrato(contaBancariaId: string, linhaIds: string[], conferido: boolean): Promise<ResultadoAction<null>> {
+  return executar(async () => {
+    const sessao = await mexer();
+    const empresaId = sessao.empresaId;
+    const ids = validar(z.array(z.string().uuid()).min(1).max(1000), linhaIds);
+    const conta = await prisma.contaBancaria.findFirst({ where: { id: validar(z.string().uuid(), contaBancariaId), empresaId }, select: { id: true } });
+    if (!conta) throw new ErroDeNegocio("Conta bancária não encontrada.");
+    if (!conferido) {
+      await prisma.conferenciaBancaria.deleteMany({ where: { empresaId, contaBancariaId: conta.id, linhaId: { in: ids } } });
+      return null;
+    }
+    const doExtrato = new Set(((await linhasPorConta(empresaId, conta.id)).get(conta.id) ?? []).map((l) => l.id));
+    const agora = new Date().toISOString();
+    await prisma.conferenciaBancaria.createMany({
+      data: ids.filter((id) => doExtrato.has(id)).map((linhaId) => ({ empresaId, contaBancariaId: conta.id, linhaId, conferidoPor: sessao.nome, conferidoEm: agora })),
+      skipDuplicates: true,
+    });
+    return null;
   });
 }
 

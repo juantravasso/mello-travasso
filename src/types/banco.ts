@@ -33,7 +33,8 @@ export interface PainelBancos {
 }
 
 /** Valores do extrato em centavos. */
-export type ExtratoBancario = Extrato;
+/** `saldoConferido`: saldo inicial mais o que já foi conferido com o banco, até o fim do período (centavos). */
+export type ExtratoBancario = Extrato & { saldoConferido: number };
 
 export interface SalvarContaBancariaInput {
   id?: string;

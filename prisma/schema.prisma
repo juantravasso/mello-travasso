@@ -461,6 +461,7 @@ model Empresa {
 
   orcamentos Orcamento[]
   servicosCatalogo ServicoCatalogo[]
+  conferencias ConferenciaBancaria[]
   @@index([convidadaPorId])
 }
 
@@ -1948,6 +1949,7 @@ model ContaBancaria {
   entradasVindo TransferenciaBancaria[]      @relation("destino")
   partesBaixa   ParteBaixa[]
 
+  conferencias  ConferenciaBancaria[]
   @@unique([empresaId, nome])
 }
 
@@ -2078,4 +2080,19 @@ model ServicoCatalogo {
   atualizadoEm  String
 
   @@unique([empresaId, chave])
+}
+
+// Conciliação: linhas do extrato que alguém já conferiu com o extrato do banco.
+model ConferenciaBancaria {
+  empresaId       String
+  empresa         Empresa       @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  contaBancariaId String
+  contaBancaria   ContaBancaria @relation(fields: [contaBancariaId], references: [id], onDelete: Cascade)
+  /// Id da linha do extrato: conta baixada, parte de baixa ou transferência.
+  linhaId         String
+  conferidoPor    String
+  conferidoEm     String
+
+  @@id([contaBancariaId, linhaId])
+  @@index([empresaId])
 }

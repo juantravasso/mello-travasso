@@ -257,7 +257,7 @@ export async function aprovarOrcamento(ctx: ContextoOrcamento, id: string, entra
             status: "em_aberto",
             favorecidoOuCliente: cliente,
             descricao: `Orçamento nº ${o.numero} · ${o.titulo}${parcelas.length > 1 ? ` (parcela ${i + 1}/${parcelas.length})` : ""}`,
-            categoria: "Serviços",
+            categoria: "servicos",
             comprovanteUrl: "",
             parcelamentoId,
             parcelaNumero: parcelamentoId ? i + 1 : null,

@@ -26,6 +26,7 @@ export const MODULOS = [
   { chave: "contas_receber", rotulo: "Contas a receber", descricao: "Lançar, editar e dar baixa em receitas.", recurso: "gestao", rota: "/contas-a-receber", prefixos: ["/contas-a-receber"] },
   { chave: "bancos", rotulo: "Bancos", descricao: "Saldos, extrato, entradas, saídas e transferências.", recurso: "gestao", rota: "/bancos", prefixos: ["/bancos"] },
   { chave: "orcamentos", rotulo: "Orçamentos", descricao: "Orçar serviços, enviar ao cliente e aprovar.", recurso: "gestao", rota: "/orcamentos", prefixos: ["/orcamentos"] },
+  { chave: "financeiro", rotulo: "Financeiro", descricao: "Painel, fluxo de caixa, DRE (lucro) e rentabilidade dos projetos.", recurso: "gestao", rota: "/financeiro", prefixos: ["/financeiro"] },
   { chave: "projetos", rotulo: "Projetos", descricao: "Cadastro e acompanhamento dos projetos.", recurso: "gestao", rota: "/obras", prefixos: ["/obras"] },
   { chave: "estoque", rotulo: "Estoque", descricao: "Produtos, saldos e movimentações.", recurso: "gestao", rota: "/estoque", prefixos: ["/estoque", "/balanco", "/produtos", "/custos-produtos", "/etiquetas"] },
   { chave: "funcionarios", rotulo: "Funcionários", descricao: "Cadastro de funcionários e alocação em projetos.", recurso: "gestao", rota: "/funcionarios", prefixos: ["/funcionarios"] },

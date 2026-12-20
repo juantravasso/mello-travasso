@@ -69,7 +69,7 @@ export function ColunaPrincipal({ children }: { children: ReactNode }) {
     <div
       className={cn(
         "flex min-h-full min-w-0 flex-1 flex-col transition-[margin] duration-200 motion-reduce:transition-none",
-        expandida ? "md:ml-60" : "md:ml-[68px]",
+        expandida ? "md:ml-64" : "md:ml-[68px]",
       )}
     >
       {children}

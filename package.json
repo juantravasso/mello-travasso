@@ -23,6 +23,7 @@
     "testar:compras-xml": "node --conditions=react-server --import tsx --env-file=.env.local scripts/testar-compras-xml.ts",
     "testar:orcamentos": "node --conditions=react-server --import tsx --env-file=.env.local scripts/testar-orcamentos.ts",
     "testar:financeiro": "node --conditions=react-server --import tsx --env-file=.env.local scripts/testar-financeiro.ts",
+    "testar:notas": "node --conditions=react-server --import tsx --env-file=.env.local scripts/testar-notas.ts",
     "testar:whatsapp-assistente": "node --conditions=react-server --import tsx --env-file=.env.local scripts/testar-whatsapp-assistente.ts",
     "testar:assinaturas": "node --conditions=react-server --import tsx --env-file=.env.local scripts/testar-assinatura-comercial.ts",
     "demo:semear": "node --conditions=react-server --import tsx scripts/demo/semear-demo.ts",

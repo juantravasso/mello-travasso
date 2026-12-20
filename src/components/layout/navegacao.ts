@@ -67,6 +67,7 @@ export const ITENS_NAVEGACAO: readonly ItemNavegacao[] = [
   { href: "/obras", rotulo: "Projetos", rotuloCurto: "Projetos", Icone: IconeObra, grupo: "gestao", gestao: true, categoria: "Projetos" },
   { href: "/clientes", rotulo: "Clientes", rotuloCurto: "Clientes", Icone: IconeCliente, grupo: "gestao", gestao: true, categoria: "Projetos" },
   { href: "/financeiro", rotulo: "Financeiro", rotuloCurto: "Financeiro", Icone: IconeCaixa, grupo: "gestao", gestao: true, categoria: "Financeiro" },
+  { href: "/notas-fiscais", rotulo: "Notas fiscais", rotuloCurto: "Notas", Icone: IconeEtiqueta, grupo: "gestao", gestao: true, categoria: "Financeiro" },
   { href: "/contas-a-pagar", rotulo: "Contas a pagar", rotuloCurto: "A Pagar", Icone: IconeSaida, grupo: "gestao", gestao: true, categoria: "Financeiro" },
   { href: "/contas-a-receber", rotulo: "Contas a receber", rotuloCurto: "A Receber", Icone: IconeEntrada, grupo: "gestao", gestao: true, categoria: "Financeiro" },
   { href: "/bancos", rotulo: "Bancos", rotuloCurto: "Bancos", Icone: IconeCaixa, grupo: "gestao", gestao: true, categoria: "Financeiro" },

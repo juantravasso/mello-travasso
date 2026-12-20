@@ -117,6 +117,16 @@ export const AJUDAS: Record<ModuloChave, ConteudoAjuda> = {
     exemplo: "Em novembro a empresa faturou R$ 40 mil e lucrou R$ 9 mil, mas o fluxo mostra o saldo negativo no dia 12: dá tempo de cobrar antes.",
     acao: { rotulo: "Abrir o financeiro", href: "/financeiro" },
   },
+  notas_fiscais: {
+    chave: "notas_fiscais",
+    titulo: "Notas fiscais",
+    oQueE: "Emissão da nota de serviço (NFS-e) para os seus clientes, com CPF ou CNPJ.",
+    problema: "Emitir no portal do governo obriga a redigitar o cliente e o valor que já estão no sistema.",
+    beneficios: ["Aproveita o cadastro do cliente e o orçamento aprovado.", "Guarda o PDF e o XML de cada nota."],
+    passos: ["Complete os dados fiscais da empresa em Configurações.", "Clique em Nova nota, escolha o cliente e o valor.", "Aguarde a autorização e abra o PDF."],
+    exemplo: "Orçamento de pintura aprovado: abra o orçamento, clique em Emitir nota e confira os dados antes de enviar.",
+    acao: { rotulo: "Abrir as notas", href: "/notas-fiscais" },
+  },
   funcionarios: {
     chave: "funcionarios",
     titulo: "Funcionários",

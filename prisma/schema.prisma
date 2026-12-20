@@ -225,6 +225,8 @@ model Cliente {
   atualizadoEm          String
 
   orcamentos Orcamento[]
+  notasServico NotaServico[]
+
   @@unique([empresaId, codigo])
   @@unique([empresaId, documento])
   @@index([empresaId, razaoSocial])
@@ -411,6 +413,7 @@ model Empresa {
   convidadas          Empresa[] @relation("ConvitesDeCadastro")
 
   usuarios Usuario[]
+  notasServico NotaServico[]
 
   obras                         Obra[]
   contas                        ContaFinanceira[]
@@ -2037,6 +2040,44 @@ model DevolucaoCompra {
 }
 
 // Orçamento de serviço a prestar: rascunho -> enviado -> aprovado | recusado (ou cancelado).
+/// Nota de serviço (NFS-e Nacional) enviada ao emissor. O registro é gravado ANTES do envio.
+model NotaServico {
+  /// Gerado na tela ao abrir o formulário: o mesmo clique repetido não vira outra nota. É também a referência no emissor.
+  id                String   @id
+  empresaId         String
+  empresa           Empresa  @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  /// "homologacao" (teste) | "producao"
+  ambiente          String
+  serie             Int
+  numeroDps         Int
+  /// "processando" | "autorizada" | "rejeitada" | "cancelada" | "incerta" (sem resposta do emissor)
+  status            String
+  mensagem          String?
+  numero            String?
+  codigoVerificacao String?
+  urlPortal         String?
+  urlPdf            String?
+  urlXml            String?
+  clienteId         String
+  cliente           Cliente  @relation(fields: [clienteId], references: [id])
+  orcamentoId       String?
+  dataCompetencia   String
+  descricao         String
+  codigoServico     String
+  valorCentavos     BigInt
+  issRetido         Boolean  @default(false)
+  percentualTributos Float?
+  cepServico        String?
+  criadoPorNome     String
+  criadoEm          String
+  atualizadoEm      String
+  justificativa     String?
+  canceladaEm       String?
+
+  @@unique([empresaId, ambiente, serie, numeroDps])
+  @@index([clienteId])
+}
+
 model Orcamento {
   id                String  @id @default(uuid())
   empresaId         String

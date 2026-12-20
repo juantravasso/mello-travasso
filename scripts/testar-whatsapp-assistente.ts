@@ -234,7 +234,7 @@ async function main(): Promise<void> {
     assert.equal(r2.is_error, true);
     const a = await acoes(c.usuarioId);
     assert.deepEqual(a.map((x) => [x.ferramenta, x.status]).sort(), [["apagar_tudo", "negada"], ["listar_contas", "invalida"]]);
-    assert.deepEqual(f.pedidos[0].tools.map((t) => t.name), ["listar_contas", "resumo_financeiro", "detalhar_conta", "saldo_bancario", "quem_me_deve", "margem_projeto", "consultar_estoque", "consultar_orcamentos", "resultado_dre", "resumo_diario", "lancar_conta", "dar_baixa", "alterar_conta", "cancelar_conta", "criar_projeto", "encerrar_projeto", "listar_compromissos", "criar_lembrete", "avisar_antes", "cancelar_compromisso"]);
+    assert.deepEqual(f.pedidos[0].tools.map((t) => t.name), ["listar_contas", "resumo_financeiro", "detalhar_conta", "saldo_bancario", "quem_me_deve", "margem_projeto", "consultar_estoque", "consultar_orcamentos", "resultado_dre", "consultar_notas_fiscais", "resumo_diario", "lancar_conta", "dar_baixa", "alterar_conta", "cancelar_conta", "criar_projeto", "encerrar_projeto", "listar_compromissos", "criar_lembrete", "avisar_antes", "cancelar_compromisso"]);
   });
 
   await teste("7. falar com atendente: robô fica quieto; ASSISTENTE devolve; resposta do atendente no aparelho renova", async () => {
@@ -818,6 +818,18 @@ async function main(): Promise<void> {
     const f2 = falsos([{ texto: "ok" }]);
     await conversarComAssistente(msg(sem.chatId, "e o lucro?"), f2);
     assert.ok(!f2.pedidos[0].tools.some((t) => t.name === "resultado_dre"));
+  });
+
+  await teste("30e. notas de serviço: só consulta; sem o módulo a ferramenta não aparece", async () => {
+    const c = await criarConta();
+    const f = falsos([{ ferramentas: [{ nome: "consultar_notas_fiscais", args: {} }] }, { texto: "ok" }]);
+    await conversarComAssistente(msg(c.chatId, "quantas notas emiti?"), f);
+    assert.equal((dadosDe(f.resultados()[0]) as { encontradas: number }).encontradas, 0);
+
+    const sem = await criarConta({ papel: "membro", modulos: ["contas_pagar"] });
+    const f2 = falsos([{ texto: "ok" }]);
+    await conversarComAssistente(msg(sem.chatId, "e a nota?"), f2);
+    assert.ok(!f2.pedidos[0].tools.some((t) => t.name === "consultar_notas_fiscais"));
   });
 
   await teste("31. boleto: valor e vencimento saem do código; SIM grava com a linha; o mesmo boleto de novo e dígito errado são recusados", async () => {

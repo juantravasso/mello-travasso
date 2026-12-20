@@ -210,7 +210,10 @@ export function TelaOrcamento({ id }: { id?: string }) {
           <Link href="/contas-a-receber" className="text-primary underline">
             Contas a receber
           </Link>
-          .
+          .{" "}
+          <Link href={`/notas-fiscais?orcamento=${orcamento.id}`} className="text-primary underline">
+            Emitir nota de serviço
+          </Link>
         </Card>
       )}
       {orcamento?.status === "recusado" && orcamento.motivoRecusa && <p className="text-sm text-muted">Motivo da recusa: {orcamento.motivoRecusa}</p>}

@@ -9,6 +9,7 @@ import type { ContaFinanceira, Obra } from "@/types";
 import * as contas from "../contasCore.server";
 import { listarOrcamentos } from "../orcamentosCore.server";
 import { resultadoDoPeriodo } from "../financeiroCore.server";
+import { listarNotas } from "../notaServicoCore.server";
 import { custosTransferidosPorProjeto } from "../depositoCore.server";
 import { definirResumoDiario } from "../whatsappCore.server";
 import { citar, ferramenta, PedidoIncompleto, type Ferramenta } from "./ferramentas.server";
@@ -240,6 +241,26 @@ const resultadoDre = ferramenta({
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+const consultarNotas = ferramenta({
+  nome: "consultar_notas_fiscais",
+  descricao:
+    "Notas de serviço (NFS-e) já emitidas ou em envio. Use para: saiu a nota do cliente X, qual o número da nota, quanto foi emitido no mês. Só consulta: emitir e cancelar são pelo app.",
+  entrada: z.object({ busca: z.string().trim().max(100).optional().describe("Nome do cliente ou número da nota") }).strict(),
+  modulos: ["notas_fiscais"],
+  async executar(ctx, a) {
+    const termo = a.busca?.toLowerCase();
+    const notas = (await listarNotas(ctx.contas.empresaId, 100)).filter((n) => !termo || n.cliente.toLowerCase().includes(termo) || n.numero === termo);
+    return {
+      dados: {
+        encontradas: notas.length,
+        notas: notas.slice(0, 15).map((n) => ({ numero: n.numero ?? null, cliente: n.cliente, valor: n.valor, data: n.data, situacao: n.status, deTeste: n.teste, motivo: n.mensagem ?? null, pdf: n.urlPdf ?? null })),
+      },
+    };
+  },
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+
 const resumoDiario = ferramenta({
   nome: "resumo_diario",
   descricao: `Liga ou desliga o resumo do dia pelo WhatsApp (às ${HORA_RESUMO_DIARIO}h: o que vence hoje, atrasadas e agenda; dia sem nada não manda). Grava na hora: é preferência da própria pessoa. "parar resumo diário" desliga.`,
@@ -251,4 +272,4 @@ const resumoDiario = ferramenta({
   },
 });
 
-export const FERRAMENTAS_DE_GESTAO: readonly Ferramenta[] = [quemMeDeve, margemProjeto, consultarEstoque, consultarOrcamentos, resultadoDre, resumoDiario] as readonly Ferramenta[];
+export const FERRAMENTAS_DE_GESTAO: readonly Ferramenta[] = [quemMeDeve, margemProjeto, consultarEstoque, consultarOrcamentos, resultadoDre, consultarNotas, resumoDiario] as readonly Ferramenta[];

@@ -224,6 +224,7 @@ model Cliente {
   criadoEm              String
   atualizadoEm          String
 
+  orcamentos Orcamento[]
   @@unique([empresaId, codigo])
   @@unique([empresaId, documento])
   @@index([empresaId, razaoSocial])
@@ -458,6 +459,8 @@ model Empresa {
   balancos        Balanco[]
   devolucoes DevolucaoCompra[]
 
+  orcamentos Orcamento[]
+  servicosCatalogo ServicoCatalogo[]
   @@index([convidadaPorId])
 }
 
@@ -2029,4 +2032,50 @@ model DevolucaoCompra {
 
   @@unique([empresaId, numero])
   @@index([compraId])
+}
+
+// Orçamento de serviço a prestar: rascunho -> enviado -> aprovado | recusado (ou cancelado).
+model Orcamento {
+  id                String  @id @default(uuid())
+  empresaId         String
+  empresa           Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  numero            Int
+  status            String  @default("rascunho")
+  clienteId         String
+  cliente           Cliente @relation(fields: [clienteId], references: [id])
+  data              String
+  validadeAte       String
+  titulo            String
+  endereco          String?
+  itens             Json    @default("[]")
+  descontoCentavos  BigInt  @default(0)
+  totalCentavos     BigInt  @default(0)
+  condicoes         String?
+  prazo             String?
+  observacao        String?
+  motivoRecusa      String?
+  /// Projeto criado ou usado na aprovação.
+  obraId            String?
+  criadoPorNome     String
+  criadoEm          String
+  atualizadoEm      String
+  respondidoPorNome String?
+  respondidoEm      String?
+
+  @@unique([empresaId, numero])
+  @@index([clienteId])
+}
+
+// Serviços que a empresa já orçou, com o último preço: o catálogo se forma sozinho.
+model ServicoCatalogo {
+  id            String  @id @default(uuid())
+  empresaId     String
+  empresa       Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  chave         String
+  nome          String
+  unidade       String?
+  precoCentavos BigInt  @default(0)
+  atualizadoEm  String
+
+  @@unique([empresaId, chave])
 }

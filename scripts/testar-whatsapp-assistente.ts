@@ -234,7 +234,7 @@ async function main(): Promise<void> {
     assert.equal(r2.is_error, true);
     const a = await acoes(c.usuarioId);
     assert.deepEqual(a.map((x) => [x.ferramenta, x.status]).sort(), [["apagar_tudo", "negada"], ["listar_contas", "invalida"]]);
-    assert.deepEqual(f.pedidos[0].tools.map((t) => t.name), ["listar_contas", "resumo_financeiro", "detalhar_conta", "saldo_bancario", "quem_me_deve", "margem_projeto", "consultar_estoque", "resumo_diario", "lancar_conta", "dar_baixa", "alterar_conta", "cancelar_conta", "criar_projeto", "encerrar_projeto", "listar_compromissos", "criar_lembrete", "avisar_antes", "cancelar_compromisso"]);
+    assert.deepEqual(f.pedidos[0].tools.map((t) => t.name), ["listar_contas", "resumo_financeiro", "detalhar_conta", "saldo_bancario", "quem_me_deve", "margem_projeto", "consultar_estoque", "consultar_orcamentos", "resumo_diario", "lancar_conta", "dar_baixa", "alterar_conta", "cancelar_conta", "criar_projeto", "encerrar_projeto", "listar_compromissos", "criar_lembrete", "avisar_antes", "cancelar_compromisso"]);
   });
 
   await teste("7. falar com atendente: robô fica quieto; ASSISTENTE devolve; resposta do atendente no aparelho renova", async () => {
@@ -790,6 +790,22 @@ async function main(): Promise<void> {
     assert.ok(!f2.pedidos[0].tools.some((t) => t.name === "saldo_bancario"));
   });
 
+  await teste("30c. orçamentos: consulta por número e situação; sem o módulo a ferramenta não aparece", async () => {
+    const c = await criarConta();
+    const cli = await prisma.cliente.create({ data: { empresaId: c.empresaId, codigo: 1, dataCadastro: "2026-01-01", tipoPessoa: "PF", documento: "12345678901", razaoSocial: "Ana Lima", criadoEm: iso(), atualizadoEm: iso() } });
+    await prisma.orcamento.create({ data: { empresaId: c.empresaId, numero: 7, status: "enviado", clienteId: cli.id, data: "2026-01-01", validadeAte: "2099-01-01", titulo: "Pintura", totalCentavos: 123_450, criadoPorNome: "t", criadoEm: iso(), atualizadoEm: iso() } });
+    const f = falsos([{ ferramentas: [{ nome: "consultar_orcamentos", args: { busca: "7", situacao: "enviado" } }] }, { texto: "ok" }]);
+    await conversarComAssistente(msg(c.chatId, "o orçamento 7 foi aprovado?"), f);
+    const d = dadosDe(f.resultados()[0]) as { encontrados: number; orcamentos: { valor: number; situacao: string }[] };
+    assert.equal(d.encontrados, 1);
+    assert.deepEqual([d.orcamentos[0].valor, d.orcamentos[0].situacao], [1234.5, "enviado"]);
+
+    const sem = await criarConta({ papel: "membro", modulos: ["contas_pagar"] });
+    const f2 = falsos([{ texto: "ok" }]);
+    await conversarComAssistente(msg(sem.chatId, "e os orçamentos?"), f2);
+    assert.ok(!f2.pedidos[0].tools.some((t) => t.name === "consultar_orcamentos"));
+  });
+
   await teste("31. boleto: valor e vencimento saem do código; SIM grava com a linha; o mesmo boleto de novo e dígito errado são recusados", async () => {
     const c = await criarConta();
     const vence = diasDeHoje(12);
@@ -869,6 +885,8 @@ async function limpar(): Promise<void> {
     prisma.compromisso.deleteMany({ where: { empresaId: { in: ids } } }),
     prisma.movimentoEstoque.deleteMany({ where: { empresaId: { in: ids } } }),
     prisma.saldoEstoque.deleteMany({ where: { empresaId: { in: ids } } }),
+    prisma.orcamento.deleteMany({ where: { empresaId: { in: ids } } }),
+    prisma.cliente.deleteMany({ where: { empresaId: { in: ids } } }),
     prisma.produto.deleteMany({ where: { empresaId: { in: ids } } }),
     prisma.rateioConta.deleteMany({ where: { contaFinanceira: { empresaId: { in: ids } } } }),
     prisma.contaFinanceira.deleteMany({ where: { empresaId: { in: ids } } }),

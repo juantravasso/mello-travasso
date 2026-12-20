@@ -97,6 +97,16 @@ export const AJUDAS: Record<ModuloChave, ConteudoAjuda> = {
     exemplo: "Você comprou 50 sacos de cimento para o Depósito. Quando 25 vão para a obra da rua A, destinar ao projeto dá baixa nos 25 e passa o custo deles para o projeto, sem gerar uma compra nova.",
     acao: { rotulo: "Abrir o estoque", href: "/estoque" },
   },
+  orcamentos: {
+    chave: "orcamentos",
+    titulo: "Orçamentos",
+    oQueE: "O orçamento do serviço que você vai prestar, com mão de obra e materiais, pronto para enviar ao cliente.",
+    problema: "Orçamento feito em papel ou na conversa se perde, e depois ninguém sabe o que foi combinado.",
+    beneficios: ["Os serviços que você escreve ficam guardados com o último preço.", "Aprovou, o projeto e as parcelas a receber já saem prontos."],
+    passos: ["Clique em Novo orçamento, escolha o cliente e descreva o serviço.", "Adicione as linhas de serviço e, se quiser, materiais do estoque.", "Salve, gere o PDF e mande pelo WhatsApp.", "Quando o cliente responder, aprove ou marque como recusado."],
+    exemplo: "Pintura de um apartamento por R$ 4.800 em 3 parcelas: ao aprovar, o Elo cria o projeto e lança os três recebimentos.",
+    acao: { rotulo: "Abrir os orçamentos", href: "/orcamentos" },
+  },
   funcionarios: {
     chave: "funcionarios",
     titulo: "Funcionários",

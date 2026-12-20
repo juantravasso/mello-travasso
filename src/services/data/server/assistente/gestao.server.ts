@@ -2,10 +2,12 @@ import "server-only";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ACESSO, MODULOS_DE_GESTAO, temAlgumModulo } from "@/lib/auth/modulos";
+import { estaVencido } from "@/lib/erp/orcamento";
 import { HORA_RESUMO_DIARIO } from "@/lib/whatsapp/resumoDiario";
 import { calcularResumoFinanceiro, margemDoProjeto } from "@/lib/resumoFinanceiro";
 import type { ContaFinanceira, Obra } from "@/types";
 import * as contas from "../contasCore.server";
+import { listarOrcamentos } from "../orcamentosCore.server";
 import { custosTransferidosPorProjeto } from "../depositoCore.server";
 import { definirResumoDiario } from "../whatsappCore.server";
 import { citar, ferramenta, PedidoIncompleto, type Ferramenta } from "./ferramentas.server";
@@ -176,6 +178,35 @@ const consultarEstoque = ferramenta({
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+const consultarOrcamentos = ferramenta({
+  nome: "consultar_orcamentos",
+  descricao:
+    "Orçamentos de serviço feitos aos clientes: número, cliente, serviço, valor, validade e situação (rascunho, enviado, aprovado, recusado, cancelado). Use para: o orçamento da Ana foi aprovado?, quais orçamentos estão sem resposta (situacao enviado). Só consulta: criar, enviar e aprovar são pelo app.",
+  entrada: z
+    .object({
+      busca: z.string().trim().min(1).max(80).optional().describe("Número do orçamento, nome do cliente ou parte do serviço"),
+      situacao: z.enum(["rascunho", "enviado", "aprovado", "recusado", "cancelado"]).optional(),
+    })
+    .strict(),
+  modulos: ["orcamentos"],
+  async executar(ctx, a) {
+    const todos = await listarOrcamentos({ empresaId: ctx.contas.empresaId, nome: "assistente" });
+    const n = a.busca ? semAcento(a.busca) : "";
+    const achados = todos
+      .filter((o) => !a.situacao || o.status === a.situacao)
+      .filter((o) => !n || (/^\d+$/.test(n) ? o.numero === Number(n) : semAcento(`${o.clienteNome} ${o.titulo}`).includes(n)));
+    return {
+      dados: {
+        encontrados: achados.length,
+        valorTotal: arred(achados.reduce((s, o) => s + o.total, 0)),
+        orcamentos: achados.slice(0, 10).map((o) => ({ numero: o.numero, cliente: o.clienteNome, servico: o.titulo, valor: o.total, data: o.data, validade: o.validadeAte, situacao: o.status, vencidoSemResposta: estaVencido(o, ctx.hoje) })),
+      },
+    };
+  },
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+
 const resumoDiario = ferramenta({
   nome: "resumo_diario",
   descricao: `Liga ou desliga o resumo do dia pelo WhatsApp (às ${HORA_RESUMO_DIARIO}h: o que vence hoje, atrasadas e agenda; dia sem nada não manda). Grava na hora: é preferência da própria pessoa. "parar resumo diário" desliga.`,
@@ -187,4 +218,4 @@ const resumoDiario = ferramenta({
   },
 });
 
-export const FERRAMENTAS_DE_GESTAO: readonly Ferramenta[] = [quemMeDeve, margemProjeto, consultarEstoque, resumoDiario] as readonly Ferramenta[];
+export const FERRAMENTAS_DE_GESTAO: readonly Ferramenta[] = [quemMeDeve, margemProjeto, consultarEstoque, consultarOrcamentos, resumoDiario] as readonly Ferramenta[];

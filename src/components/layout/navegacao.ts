@@ -63,6 +63,7 @@ export const ITENS_NAVEGACAO: readonly ItemNavegacao[] = [
   { href: "/dashboard", rotulo: "Painel principal", rotuloCurto: "Início", Icone: IconeDashboard, grupo: "gestao", gestao: true, categoria: "Geral" },
   { href: "/calendario", rotulo: "Calendário", rotuloCurto: "Agenda", Icone: IconeCalendario, grupo: "gestao", gestao: true, categoria: "Geral" },
   { href: "/capturar", rotulo: "Captura de documentos", rotuloCurto: "Capturar", Icone: IconeCamera, grupo: "gestao", gestao: true, categoria: "Geral" },
+  { href: "/orcamentos", rotulo: "Orçamentos", rotuloCurto: "Orçamentos", Icone: IconeEtiqueta, grupo: "gestao", gestao: true, categoria: "Projetos" },
   { href: "/obras", rotulo: "Projetos", rotuloCurto: "Projetos", Icone: IconeObra, grupo: "gestao", gestao: true, categoria: "Projetos" },
   { href: "/clientes", rotulo: "Clientes", rotuloCurto: "Clientes", Icone: IconeCliente, grupo: "gestao", gestao: true, categoria: "Projetos" },
   { href: "/contas-a-pagar", rotulo: "Contas a pagar", rotuloCurto: "A Pagar", Icone: IconeSaida, grupo: "gestao", gestao: true, categoria: "Financeiro" },

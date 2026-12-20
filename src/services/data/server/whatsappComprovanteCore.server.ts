@@ -165,7 +165,6 @@ interface DadosDestinoCompra {
   fornecedor: string;
   total: number;
   itens: ItemDoResumo[];
-  link: string;
   depositoId: string;
   projetos: { id: string; nome: string }[];
   podeCriar?: boolean;
@@ -264,8 +263,8 @@ async function moverCompraParaProjeto(autor: AutorWhatsapp, d: DadosDestinoCompr
     await tx.compraItem.updateMany({ where: { compraId: d.compraId, obraId: d.depositoId }, data: { obraId: projeto.id } });
     return true;
   });
-  const resumo = textoDoRascunho({ numero: d.numero, fornecedor: d.fornecedor, total: d.total, destino: projeto.nome, itens: d.itens, link: d.link });
-  await responder(mudou ? resumo : "Esta compra já foi efetivada ou cancelada no app; o destino não mudou.");
+  const resumo = textoDoRascunho({ numero: d.numero, fornecedor: d.fornecedor, total: d.total, destino: projeto.nome, itens: d.itens });
+  await responder(mudou ? resumo : "Esta compra já foi efetivada ou cancelada; o destino não mudou.");
 }
 
 async function responderDestino(
@@ -275,7 +274,7 @@ async function responderDestino(
   agora: Date,
 ): Promise<DesfechoPendencia> {
   const d = pendencia.dados as unknown as DadosDestinoCompra;
-  const resumo = (destino: string) => textoDoRascunho({ numero: d.numero, fornecedor: d.fornecedor, total: d.total, destino, itens: d.itens, link: d.link });
+  const resumo = (destino: string) => textoDoRascunho({ numero: d.numero, fornecedor: d.fornecedor, total: d.total, destino, itens: d.itens });
   // 1 = Depósito, depois os projetos e, quando a pessoa pode, "cadastrar um projeto novo".
   const max = d.projetos.length + 1 + (d.podeCriar ? 1 : 0);
   const escolha = lerEscolha(mensagem.texto, max);

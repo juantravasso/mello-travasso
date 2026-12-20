@@ -135,11 +135,12 @@ async function main(): Promise<void> {
     assert.equal(await prisma.contaFinanceira.count({ where: { empresaId: c.empresaId } }), 0, "nenhuma conta a pagar antes de efetivar");
     assert.equal(f.enviadas[0], "Recebi a foto. Lendo a nota…");
     assert.match(f.enviadas[1], /lançada como rascunho/);
-    assert.match(f.enviadas[1], new RegExp(`/compras/${compra.id}`));
-    assert.match(f.enviadas[1], /Cimento CP II 50kg → produto novo criado/);
-    assert.match(f.enviadas[1], /Areia média → produto novo criado/);
-    assert.ok(compra.itens.every((i) => i.produtoId), "todo item sai ligado a um produto (existente ou criado)");
-    assert.equal(await prisma.produto.count({ where: { empresaId: c.empresaId } }), 2, "os dois produtos foram criados");
+    assert.match(f.enviadas[1], /CONCLUIR/);
+    assert.doesNotMatch(f.enviadas[1], /http/);
+    assert.match(f.enviadas[1], /Cimento CP II 50kg → produto novo/);
+    assert.match(f.enviadas[1], /Areia média → produto novo/);
+    assert.ok(compra.itens.every((i) => !i.produtoId), "produto novo só é cadastrado ao concluir");
+    assert.equal(await prisma.produto.count({ where: { empresaId: c.empresaId } }), 0);
   });
 
   await teste("2. a mesma mensagem duas vezes (reenvio do webhook) lê e lança uma vez só", async () => {
@@ -219,13 +220,13 @@ async function main(): Promise<void> {
     const itens = await prisma.compraItem.findMany({ where: { compra: { empresaId: c.empresaId } }, orderBy: { ordem: "asc" } });
     const cimento = await prisma.produto.findFirstOrThrow({ where: { empresaId: c.empresaId, nome: "Cimento CP II 50kg" } });
     assert.equal(itens[0].produtoId, cimento.id, "cimento ligado ao produto que já existia");
-    assert.ok(itens[1].produtoId && itens[1].produtoId !== cimento.id, "areia virou produto novo");
-    assert.equal(await prisma.produto.count({ where: { empresaId: c.empresaId } }), 2);
+    assert.equal(itens[1].produtoId, null, "areia espera a conclusão para ser cadastrada");
+    assert.equal(await prisma.produto.count({ where: { empresaId: c.empresaId } }), 1);
     assert.match(f.enviadas[1], /Cimento CP II 50kg → Cimento CP II 50kg\n/);
-    assert.match(f.enviadas[1], /Areia média → produto novo criado/);
+    assert.match(f.enviadas[1], /Areia média → produto novo/);
     // A segunda nota igual reaproveita os dois produtos (nada de duplicar o catálogo).
     assert.equal(await processarFotoRecebida(foto(c.chatId), falsos().deps), "rascunho");
-    assert.equal(await prisma.produto.count({ where: { empresaId: c.empresaId } }), 2);
+    assert.equal(await prisma.produto.count({ where: { empresaId: c.empresaId } }), 1);
   });
 
   await teste("11. comprovante com um projeto só: pergunta a categoria e lança a conta, com a foto", async () => {

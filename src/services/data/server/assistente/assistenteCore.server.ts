@@ -365,6 +365,14 @@ async function gravarMemoria(usuarioId: string, empresaId: string, mensagens: Me
   });
 }
 
+/** Guarda na conversa o que outro fluxo (foto, XML) respondeu, para o assistente entender "conclui", "o 2 é…". */
+export async function registrarNaConversa(usuarioId: string, empresaId: string, pedido: string, resposta: string, agora: Date = new Date()): Promise<void> {
+  const conversa = await prisma.conversaWhatsapp.findUnique({ where: { usuarioId }, select: { mensagens: true } });
+  const memoria = lerMemoria(conversa?.mensagens, agora);
+  const em = agora.toISOString();
+  await gravarMemoria(usuarioId, empresaId, acrescentarNaMemoria(memoria, [{ papel: "usuario", texto: pedido, em }, { papel: "assistente", texto: resposta, em }]), agora);
+}
+
 async function marcarAtendimentoHumano(usuarioId: string, empresaId: string, agora: Date): Promise<void> {
   const iso = agora.toISOString();
   const humanoAte = new Date(agora.getTime() + HUMANO_POR_MS).toISOString();

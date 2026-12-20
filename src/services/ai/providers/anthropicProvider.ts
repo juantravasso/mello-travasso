@@ -46,6 +46,7 @@ const ESQUEMA_EXTRACAO: Anthropic.Tool.InputSchema = {
       description:
         "CNPJ ou CPF do fornecedor/favorecido/emitente, só números ou formatado — procure em qualquer tipo de documento (cabeçalho, rodapé, ao lado do nome), não só em nota fiscal. Omita se não encontrar.",
     },
+    chaveAcesso: { type: "string", description: "Chave de acesso de 44 números de DANFE ou cupom fiscal, só se estiver toda legível" },
     descricao: { type: "string", description: "Descrição curta do gasto" },
     categoriaSugerida: {
       type: "string",

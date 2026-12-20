@@ -103,14 +103,16 @@ export async function registrarCaptura(
   // O que a empresa configurou para esta forma de pagamento: baixa automática (dinheiro, PIX…) e dia fixo de vencimento
   // (cartão de crédito). Parcelas escolhidas à mão nunca baixam sozinhas nem mudam de data.
   const configuracao = await configuracaoDaForma(prisma, ctx.empresaId, dados.formaPagamento);
-  const baixaSozinha = deveBaixarSozinha(
+  // Uma parcela só: é o vencimento que a pessoa escolheu (nem baixa sozinha nem muda de data).
+  const vencimentoEscolhido = dados.parcelas?.length === 1 ? dados.parcelas[0]!.dataVencimento : undefined;
+  const baixaSozinha = !vencimentoEscolhido && deveBaixarSozinha(
     { categoria: dados.categoria, formaPagamento: dados.formaPagamento, parcelada: Boolean(parcelas) },
     configuracao,
   );
-  const vencimentoDaCompra =
+  const vencimentoDaCompra = vencimentoEscolhido ?? (
     !baixaSozinha && !parcelas && configuracao.diaVencimento
       ? proximoVencimento(dados.data, configuracao.diaVencimento)
-      : dados.data;
+      : dados.data);
   const partes = parcelas ?? [
     { valor: dados.valor, dataVencimento: vencimentoDaCompra },
   ];

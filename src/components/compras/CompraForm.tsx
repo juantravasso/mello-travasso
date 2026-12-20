@@ -94,7 +94,7 @@ export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = 
   const [seguro, setSeguro] = useState(texto(compra?.seguro ?? 0));
   const [outras, setOutras] = useState(texto(compra?.outrasDespesas ?? 0));
   const [observacao, setObservacao] = useState(compra?.observacao ?? "");
-  const [parcelas, setParcelas] = useState<ParcelaEditavel[] | null>(compra && compra.parcelas.length > 1 ? compra.parcelas : null);
+  const [parcelas, setParcelas] = useState<ParcelaEditavel[] | null>(compra && compra.parcelas.length > 0 ? compra.parcelas : null);
   const [itens, setItens] = useState<ItemEditavel[]>(
     compra
       ? compra.itens.map((i) => ({
@@ -201,7 +201,7 @@ export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = 
       })),
     );
     // As parcelas da cobrança da nota viram o parcelamento (o total confere porque "outras despesas" já fecha com a nota).
-    if (dadosNfe.parcelas.length > 1) setParcelas(dadosNfe.parcelas);
+    if (dadosNfe.parcelas.length > 0) setParcelas(dadosNfe.parcelas);
     setResolvendoFornecedor(true);
     resolverFornecedor(dadosNfe.fornecedorNome, dadosNfe.fornecedorDocumento)
       .then((f) => {
@@ -257,7 +257,7 @@ export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = 
       frete: numero(frete),
       seguro: numero(seguro),
       outrasDespesas: numero(outras),
-      parcelas: parcelas && parcelas.length > 1 ? parcelas : undefined,
+      parcelas: parcelas && parcelas.length > 0 ? parcelas : undefined,
       observacao: observacao.trim() || undefined,
       comprovanteUrl: compra?.comprovanteUrl ?? comprovanteUrl,
       itens: itens
@@ -709,7 +709,7 @@ export function CompraForm({ compra, dadosExtraidos, dadosNfe, comprovanteUrl = 
           {(FORMAS_PAGAMENTO_PARCELAVEIS.includes(formaPagamento) || parcelas) && (
             <div className="flex flex-col gap-2">
               <Button variante="outline" tamanho="sm" className="w-fit" onClick={() => setModalParcelas(true)} disabled={totais.valorTotal <= 0}>
-                {parcelas ? `Parcelado em ${parcelas.length}x (alterar)` : "Parcelar pagamento"}
+                {parcelas ? (parcelas.length === 1 ? "Vencimento escolhido (alterar)" : `Parcelado em ${parcelas.length}x (alterar)`) : "Parcelar pagamento"}
               </Button>
               {parcelas && (
                 <ul className="divide-y divide-border rounded-lg border border-border text-sm tabular-nums">

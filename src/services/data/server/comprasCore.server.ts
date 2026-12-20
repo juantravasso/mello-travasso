@@ -473,7 +473,7 @@ export async function efetivarCompra(ctx: ContextoCompra, id: string): Promise<R
         obraId: p.obraId,
       };
     }),
-    parcelas: parcelas.length > 1 ? parcelas : undefined,
+    parcelas: parcelas.length > 0 ? parcelas : undefined,
   };
 
   const resultado = await registrarCaptura(ctx, entrada, {

@@ -1,7 +1,8 @@
 import type { DadosExtraidosComprovante, EntradaCompra } from "@/types";
+import { COMO_AJUSTAR } from "@/lib/whatsapp/compraConversa";
 
 // Foto da nota pelo WhatsApp → RASCUNHO de compra. Puro e testável: recebe o que a IA leu e devolve a entrada de
-// salvarCompra. Nunca efetiva: efetivar exige identificar os produtos do catálogo, o que a pessoa revisa no app.
+// salvarCompra. Nunca efetiva sozinho: a pessoa confere na conversa e confirma com SIM.
 
 export const MIMES_DE_FOTO = new Set(["image/jpeg", "image/png", "image/webp"]);
 export const TAMANHO_MAX_FOTO_BYTES = 8 * 1024 * 1024;
@@ -70,14 +71,13 @@ export interface ResumoRascunho {
   total: number;
   destino: string;
   itens: ItemDoResumo[];
-  link: string;
 }
 
 const MAX_ITENS_NO_RESUMO = 10;
 
 function linhaDoItem(i: ItemDoResumo): string {
   const curta = (t: string) => (t.length > 40 ? `${t.slice(0, 39)}…` : t);
-  if (i.como === "novo") return `• ${curta(i.descricao)} → produto novo criado`;
+  if (i.como === "novo") return `• ${curta(i.descricao)} → produto novo`;
   return `• ${curta(i.descricao)} → ${curta(i.produto)}${i.como === "parecido" ? " (parecido, confira)" : ""}`;
 }
 
@@ -91,13 +91,13 @@ export function textoDoRascunho(r: ResumoRascunho): string {
     `${r.itens.length} ${r.itens.length === 1 ? "item" : "itens"} · Total ${real(r.total)}`,
     `Destino: ${r.destino}`,
     "",
-    "Itens no estoque:",
+    "Itens:",
     ...listados,
     "",
-    parecidos === 0
-      ? `Confira e efetive aqui: ${r.link}`
-      : `Confira ${parecidos === 1 ? "o item marcado" : `os ${parecidos} itens marcados`} como parecido e efetive aqui: ${r.link}`,
-    "Nada entra nas contas nem no estoque até você efetivar.",
+    ...(parecidos > 0 ? [`Confira ${parecidos === 1 ? "o item marcado" : `os ${parecidos} itens marcados`} como parecido.`] : []),
+    "Nada entra nas contas nem no estoque até você concluir.",
+    "",
+    COMO_AJUSTAR,
   ].join("\n");
 }
 
@@ -117,8 +117,8 @@ export const RESPOSTAS_FOTO = {
   semAcesso: "Sua conta não tem acesso para lançar compras agora. Fale com o responsável pela empresa ou abra o Elo Negócios para ver o motivo.",
   somenteLeitura: "Sua empresa está em modo somente leitura (teste ou assinatura sem acesso ativo). Os dados seguem disponíveis no app.",
   limite: "Muitas notas lidas na última hora. Tente de novo mais tarde.",
-  formato: "Por aqui eu leio foto da nota (JPG ou PNG) de até 8 MB. Para PDF ou XML, lance pelo app.",
+  formato: "Mande o arquivo XML da nota ou uma foto dela (JPG ou PNG, até 8 MB). PDF eu ainda não leio.",
   lendo: "Recebi a foto. Lendo a nota…",
-  naoLeu: "Não consegui ler esta nota. Tente uma foto mais nítida, com a nota inteira e bem iluminada, ou lance pelo app.",
+  naoLeu: "Não consegui ler esta nota. Tente uma foto mais nítida, com a nota inteira e bem iluminada. Se preferir, mande o XML ou me diga o que comprou.",
   falha: "Não consegui lançar esta nota agora. Tente de novo em alguns minutos.",
 } as const;

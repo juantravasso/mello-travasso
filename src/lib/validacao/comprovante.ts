@@ -28,6 +28,7 @@ export const dadosExtraidosComprovanteSchema = z
       .optional(),
     favorecido: z.string().max(200).optional(),
     cnpjFavorecido: z.string().max(30).optional(),
+    chaveAcesso: z.string().max(80).optional(),
     descricao: z.string().max(500).optional(),
     categoriaSugerida: z.enum(categoriasPagar as [string, ...string[]]).optional(),
     itens: z.array(itemNotaFiscalSchema).max(200).optional(),

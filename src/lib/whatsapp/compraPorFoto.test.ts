@@ -65,7 +65,6 @@ test("o resumo lista como cada item ficou no estoque e pede para conferir os par
     fornecedor: "Casa do Construtor",
     total: 1234.5,
     destino: "Depósito",
-    link: "https://x/compras/1",
     itens: [
       { descricao: "CIMENTO CP II 50KG", produto: "Cimento CP II 50kg", como: "existente" },
       { descricao: "CIMENTO CP II 25KG", produto: "Cimento CP II 50kg", como: "parecido" },
@@ -76,11 +75,11 @@ test("o resumo lista como cada item ficou no estoque e pede para conferir os par
   assert.match(t, /3 itens · Total R\$\s?1\.234,50/);
   assert.match(t, /CIMENTO CP II 50KG → Cimento CP II 50kg\n/);
   assert.match(t, /CIMENTO CP II 25KG → Cimento CP II 50kg \(parecido, confira\)/);
-  assert.match(t, /TIJOLO 8 FUROS → produto novo criado/);
-  assert.ok(t.includes("Confira o item marcado como parecido e efetive aqui: https://x/compras/1"));
-  assert.match(t, /Nada entra nas contas nem no estoque até você efetivar/);
-  const semParecido = textoDoRascunho({ numero: "1", fornecedor: "X", total: 1, destino: "Depósito", link: "l", itens: [{ descricao: "A", produto: "A", como: "novo" }] });
-  assert.match(semParecido, /Confira e efetive aqui: l/);
-  const muitos = textoDoRascunho({ numero: "1", fornecedor: "X", total: 1, destino: "Depósito", link: "l", itens: Array.from({ length: 13 }, (_, i) => ({ descricao: `Item ${i}`, produto: "P", como: "existente" as const })) });
+  assert.match(t, /TIJOLO 8 FUROS → produto novo/);
+  assert.ok(t.includes("Confira o item marcado como parecido."));
+  assert.match(t, /Nada entra nas contas nem no estoque até você concluir/);
+  const semParecido = textoDoRascunho({ numero: "1", fornecedor: "X", total: 1, destino: "Depósito", itens: [{ descricao: "A", produto: "A", como: "novo" }] });
+  assert.doesNotMatch(semParecido, /parecido|http/);
+  const muitos = textoDoRascunho({ numero: "1", fornecedor: "X", total: 1, destino: "Depósito", itens: Array.from({ length: 13 }, (_, i) => ({ descricao: `Item ${i}`, produto: "P", como: "existente" as const })) });
   assert.match(muitos, /e mais 3 itens/);
 });

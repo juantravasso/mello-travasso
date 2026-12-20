@@ -24,6 +24,8 @@ export interface DadosExtraidosComprovante {
   data?: string; // ISO date, quando reconhecida
   favorecido?: string;
   cnpjFavorecido?: string;
+  /** 44 números do DANFE, quando legíveis na foto. */
+  chaveAcesso?: string;
   descricao?: string;
   categoriaSugerida?: string;
   itens?: ItemNotaFiscalExtraido[]; // presente quando tipoDocumento = "nota_fiscal"

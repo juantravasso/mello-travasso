@@ -7,13 +7,10 @@ import { deCentavos, paraCentavos } from "@/lib/centavos";
 import { faltaParaNota } from "@/lib/erp/empresaFiscal";
 import { lerResposta, montarDps, type RespostaDoEmissor, type StatusNota } from "@/lib/erp/notaServico";
 import type { NotaResumo, OpcoesDaNota } from "@/types/notaServico";
+import { chamarFocus, configuracaoFocus } from "./focus.server";
 import { ErroDeNegocio } from "./resultado.server";
 
-/**
- * Emissão pela Focus NFe. Variáveis: FOCUS_NFE_TOKEN (da empresa), FOCUS_NFE_CNPJ (só essa empresa emite),
- * FOCUS_NFE_AMBIENTE ("producao" vale; o resto é teste), FOCUS_NFE_SERIE. FOCUS_NFE_URL só fora de produção.
- * O certificado A1 fica na Focus, nunca no Elo.
- */
+/** Emissão pela Focus NFe (configuração em focus.server.ts). */
 export interface Contexto {
   empresaId: string;
   nome: string;
@@ -39,41 +36,10 @@ const padrao: Dependencias = {
   },
 };
 
-const HOSTS = { homologacao: "https://homologacao.focusnfe.com.br", producao: "https://api.focusnfe.com.br" };
-
-function configuracao() {
-  const token = process.env.FOCUS_NFE_TOKEN;
-  const cnpj = (process.env.FOCUS_NFE_CNPJ ?? "").replace(/\D/g, "");
-  if (!token || !cnpj) return null;
-  const ambiente = process.env.FOCUS_NFE_AMBIENTE === "producao" ? "producao" : "homologacao";
-  const teste = process.env.NODE_ENV === "production" ? undefined : process.env.FOCUS_NFE_URL;
-  return { token, cnpj, ambiente: ambiente as "producao" | "homologacao", host: teste || HOSTS[ambiente], serie: Number(process.env.FOCUS_NFE_SERIE) || 1 };
-}
-
-type Configuracao = NonNullable<ReturnType<typeof configuracao>>;
-
-async function chamar(cfg: Configuracao, metodo: "GET" | "POST" | "DELETE", caminho: string, corpo?: object) {
-  try {
-    const r = await fetch(`${cfg.host}/v2/${caminho}`, {
-      method: metodo,
-      headers: { Authorization: `Basic ${Buffer.from(`${cfg.token}:`).toString("base64")}`, "Content-Type": "application/json" },
-      body: corpo && JSON.stringify(corpo),
-      cache: "no-store",
-      signal: AbortSignal.timeout(30_000),
-    });
-    const j = (await r.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!r.ok) console.error("focusNfe", r.status, j?.codigo, j?.mensagem);
-    return { http: r.status, corpo: j };
-  } catch (e) {
-    console.error("focusNfe", e instanceof Error ? e.message : e);
-    return { http: 0, corpo: null };
-  }
-}
-
 /** A empresa, o que falta para emitir e a configuração (só quando é a empresa liberada). */
 async function prontidao(empresaId: string) {
   const empresa = await prisma.empresa.findUniqueOrThrow({ where: { id: empresaId } });
-  const cfg = configuracao();
+  const cfg = configuracaoFocus();
   const liberada = cfg && empresa.documento === cfg.cnpj ? cfg : null;
   const falta = faltaParaNota(Object.fromEntries(Object.entries(empresa).map(([k, v]) => [k, v ?? undefined])));
   const pendencias = [
@@ -238,7 +204,7 @@ export async function emitirNota(ctx: Contexto, entrada: unknown, dep: Dependenc
     issRetido: d.issRetido,
     percentualTributos: d.percentualTributos,
   });
-  const r = await chamar(cfg, "POST", `nfsen?ref=${nota.id}`, dps);
+  const r = await chamarFocus(cfg, "POST", `nfsen?ref=${nota.id}`, dps);
   return gravar(nota.id, lerResposta(r.http, r.corpo, cfg.host));
 }
 
@@ -255,7 +221,7 @@ async function notaEmitida(empresaId: string, id: string) {
 export async function atualizarNota(ctx: Contexto, id: string): Promise<NotaResumo> {
   const { cfg, nota } = await notaEmitida(ctx.empresaId, id);
   if (nota.status === "cancelada") return resumo(nota);
-  const r = await chamar(cfg, "GET", `nfsen/${nota.id}`);
+  const r = await chamarFocus(cfg, "GET", `nfsen/${nota.id}`);
   if (r.http === 404) {
     // Logo depois do envio o emissor pode ainda não ter registrado; só desiste passados alguns minutos.
     if (Date.now() - Date.parse(nota.criadoEm) < 5 * 60_000) return resumo(nota);
@@ -272,7 +238,7 @@ export async function cancelarNota(ctx: Contexto, id: string, justificativa: str
   if (motivo.length < 15 || motivo.length > 255) throw new ErroDeNegocio("Explique o motivo do cancelamento com 15 a 255 letras.");
   const { cfg, nota } = await notaEmitida(ctx.empresaId, id);
   if (nota.status !== "autorizada") throw new ErroDeNegocio("Só uma nota autorizada pode ser cancelada.");
-  const r = await chamar(cfg, "DELETE", `nfsen/${nota.id}`, { justificativa: motivo });
+  const r = await chamarFocus(cfg, "DELETE", `nfsen/${nota.id}`, { justificativa: motivo });
   if (r.corpo?.status !== "cancelado") throw new ErroDeNegocio(lerResposta(r.http, r.corpo, cfg.host).mensagem ?? "O emissor não confirmou o cancelamento.");
   const agora = new Date().toISOString();
   return resumo(await prisma.notaServico.update({ where: { id: nota.id }, data: { status: "cancelada", mensagem: null, justificativa: `${motivo} (${ctx.nome})`, canceladaEm: agora, atualizadoEm: agora }, include: comCliente }));

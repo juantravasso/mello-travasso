@@ -74,6 +74,9 @@ function ComprasPage() {
               <Link href="/compras/xml">
                 <Button tamanho="sm">Importar XML</Button>
               </Link>
+              <Link href="/compras/sefaz">
+                <Button tamanho="sm" variante="outline">Buscar na SEFAZ</Button>
+              </Link>
               <Link href="/compras/foto">
                 <Button tamanho="sm" variante="outline">Lançar por foto</Button>
               </Link>

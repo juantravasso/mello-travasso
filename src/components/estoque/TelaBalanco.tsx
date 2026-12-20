@@ -42,6 +42,7 @@ export function TelaBalanco({ id }: { id: string }) {
   const [enviando, setEnviando] = useState(false);
   const [confirmando, setConfirmando] = useState<"efetivar" | "cancelar" | null>(null);
   const [relatorio, setRelatorio] = useState(false);
+  const [folha, setFolha] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const falhar = (e: unknown) => setErro(mensagemDeErro(e));
@@ -154,6 +155,11 @@ export function TelaBalanco({ id }: { id: string }) {
               Voltar
             </Button>
           </Link>
+          {aberto && (
+            <Button tamanho="sm" variante="outline" onClick={() => setFolha(true)} disabled={visiveis.length === 0}>
+              Folha de contagem
+            </Button>
+          )}
           <Button tamanho="sm" variante="outline" onClick={() => setRelatorio(true)} disabled={linhas.length === 0}>
             Relatório
           </Button>
@@ -323,6 +329,23 @@ export function TelaBalanco({ id }: { id: string }) {
             </div>
           </div>
         </Modal>
+      )}
+      {folha && (
+        <Relatorio<Linha>
+          titulo={`Folha de contagem · balanço nº ${balanco.numero}`}
+          subtitulo={`${balanco.depositoNome} · ${titulo || "Sem descrição"} · ${visiveis.length} produtos · Contado por: ______________  Data: ___/___/_____`}
+          colunas={[
+            { titulo: "Produto", celula: (l) => l.nome },
+            { titulo: "Código de barras", celula: (l) => l.codigoBarras[0] ?? "" },
+            { titulo: "Marca", celula: (l) => l.marca ?? "", oculta: true },
+            { titulo: "Setor", celula: (l) => l.setor ?? "" },
+            { titulo: "Unidade", celula: (l) => l.unidade ?? "" },
+            { titulo: "Saldo no sistema", celula: (l) => quantidade(l.sistema, l.unidade), alinhar: "direita", oculta: true },
+            { titulo: "Contado", celula: () => <span className="inline-block w-28 border-b border-current">&nbsp;</span>, alinhar: "direita" },
+          ]}
+          linhas={[...visiveis].sort((a, b) => (a.setor ?? "").localeCompare(b.setor ?? "", "pt-BR") || a.nome.localeCompare(b.nome, "pt-BR"))}
+          onFechar={() => setFolha(false)}
+        />
       )}
       {relatorio && (
         <Relatorio

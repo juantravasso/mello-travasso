@@ -2034,6 +2034,8 @@ model DevolucaoCompra {
   atualizadoEm     String
   efetivadoPorNome String?
   efetivadoEm      String?
+  /// Chave da NF-e de devolução emitida fora do Elo; número e série saem dela.
+  nfChave          String?
 
   @@unique([empresaId, numero])
   @@index([compraId])

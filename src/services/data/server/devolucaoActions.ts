@@ -41,3 +41,7 @@ export async function cancelarDevolucao(id: string): Promise<ResultadoAction<Dev
 export async function efetivarDevolucao(entrada: unknown): Promise<ResultadoAction<DevolucaoDetalhe>> {
   return executar(async () => core.efetivarDevolucao(await escrever(), entrada));
 }
+
+export async function registrarNfeDevolucao(id: string, chave: string): Promise<ResultadoAction<DevolucaoDetalhe>> {
+  return executar(async () => core.registrarNfeDevolucao(await escrever(), id, chave));
+}

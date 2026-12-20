@@ -17,7 +17,7 @@ import { Textarea } from "@/components/ui/Textarea";
 import { formatarNumeroCompra } from "@/lib/compras";
 import { formatarMoeda, hojeISO, lerNumero } from "@/lib/formatadores";
 import { mensagemDeErro } from "@/lib/mensagemErroAcao";
-import { cancelarDevolucao, efetivarDevolucao, obterDevolucao, salvarDevolucao } from "@/services/data/server/devolucaoActions";
+import { cancelarDevolucao, efetivarDevolucao, obterDevolucao, registrarNfeDevolucao, salvarDevolucao } from "@/services/data/server/devolucaoActions";
 import { obterPosicoes } from "@/services/data/server/depositoActions";
 import type { Deposito, ResultadoAction } from "@/types";
 import type { DevolucaoDetalhe, FinanceiroDevolucao, ItemDevolucao } from "@/types/devolucao";
@@ -32,6 +32,7 @@ export function TelaDevolucao({ id }: { id: string }) {
   const [depositoId, setDepositoId] = useState("");
   const [motivo, setMotivo] = useState("");
   const [retorno, setRetorno] = useState("");
+  const [chaveNf, setChaveNf] = useState("");
   const [linhas, setLinhas] = useState<Record<string, { quantidade: string; valor: string }>>({});
   const [financeiro, setFinanceiro] = useState<FinanceiroDevolucao>("abater");
   const [vencimento, setVencimento] = useState(hojeISO());
@@ -48,6 +49,7 @@ export function TelaDevolucao({ id }: { id: string }) {
     setDepositoId(d.depositoId);
     setMotivo(d.motivo);
     setRetorno(d.retorno ?? "");
+    setChaveNf(d.nfDevolucao?.chave ?? "");
     setLinhas(
       Object.fromEntries(
         d.devolviveis.map((i) => {
@@ -222,6 +224,28 @@ export function TelaDevolucao({ id }: { id: string }) {
         </Card>
       )}
 
+      {dev.status === "efetivada" && (
+        <Card className="flex flex-col gap-2 text-sm">
+          <p className="font-medium">NF-e de devolução</p>
+          <p className="text-muted">
+            {dev.nfDevolucao ? `Registrada: nota ${dev.nfDevolucao.numero}, série ${dev.nfDevolucao.serie}.` : "Emita a nota no seu emissor e registre aqui a chave de acesso."}
+          </p>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="min-w-0 flex-1 basis-64">
+              <Input label="Chave de acesso (44 números)" inputMode="numeric" value={chaveNf} disabled={somenteLeitura} onChange={(e) => setChaveNf(e.target.value.replace(/[^\d ]/g, ""))} />
+            </div>
+            <Button
+              tamanho="sm"
+              variante="outline"
+              disabled={somenteLeitura || enviando || chaveNf.replace(/\s/g, "") === (dev.nfDevolucao?.chave ?? "")}
+              onClick={() => void executar(() => registrarNfeDevolucao(id, chaveNf), chaveNf.trim() ? "Nota registrada." : "Registro da nota apagado.")}
+            >
+              Registrar
+            </Button>
+          </div>
+        </Card>
+      )}
+
       {editavel && (
         <Button variante="ghost" tamanho="sm" className="w-fit" onClick={() => setConfirmando("cancelar")}>
           Cancelar devolução
@@ -267,7 +291,7 @@ export function TelaDevolucao({ id }: { id: string }) {
       {relatorio && (
         <Relatorio
           titulo={`Devolução ao fornecedor nº ${dev.numero}`}
-          subtitulo={`${dev.fornecedorNome} · Compra ${formatarNumeroCompra(dev.compraNumero)}${dev.numeroNf ? ` · NF ${dev.numeroNf}` : ""} · Motivo: ${dev.motivo}`}
+          subtitulo={`${dev.fornecedorNome} · Compra ${formatarNumeroCompra(dev.compraNumero)}${dev.numeroNf ? ` · NF ${dev.numeroNf}` : ""} · Motivo: ${dev.motivo}${dev.nfDevolucao ? ` · NF-e de devolução ${dev.nfDevolucao.numero}, série ${dev.nfDevolucao.serie}, chave ${dev.nfDevolucao.chave}` : ""}`}
           colunas={colunas}
           linhas={dev.itens.map((i) => ({ ...i, id: i.compraItemId }))}
           resumo={

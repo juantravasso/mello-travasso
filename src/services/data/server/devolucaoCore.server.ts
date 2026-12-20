@@ -6,6 +6,7 @@ import { deCentavos, paraCentavos } from "@/lib/centavos";
 import { formatarNumeroCompra } from "@/lib/compras";
 import { abaterParcelas, reduzirRateio } from "@/lib/erp/compra";
 import { formatarMoeda } from "@/lib/formatadores";
+import { lerChaveNfe } from "@/lib/nfe/chaveAcesso";
 import { devolucaoSchema, efetivarDevolucaoSchema, idCompraSchema } from "@/lib/validacao/compra";
 import type { DevolucaoDetalhe, DevolucaoResumo, ItemDevolucao, ItemDevolvivel, StatusDevolucao } from "@/types/devolucao";
 import type { ContextoCompra } from "./comprasCore.server";
@@ -70,6 +71,11 @@ export async function listarDevolucoes(ctx: ContextoCompra): Promise<DevolucaoRe
 
 type Linha = Prisma.DevolucaoCompraGetPayload<{ include: { compra: { select: { numero: true; numeroNf: true; fornecedorNome: true } } } }>;
 
+const notaDe = (chave: string | null) => {
+  const n = chave ? lerChaveNfe(chave) : null;
+  return n ? { chave: n.chave, numero: n.numero, serie: n.serie } : undefined;
+};
+
 function resumo(d: Linha): DevolucaoResumo {
   return {
     id: d.id,
@@ -80,6 +86,7 @@ function resumo(d: Linha): DevolucaoResumo {
     numeroNf: d.compra.numeroNf ?? undefined,
     fornecedorNome: d.compra.fornecedorNome,
     motivo: d.motivo,
+    nfDevolucao: notaDe(d.nfChave),
     total: deCentavos(d.totalCentavos),
     criadoEm: d.criadoEm,
   };
@@ -279,5 +286,23 @@ export async function efetivarDevolucao(ctx: ContextoCompra, entrada: unknown): 
     }
     throw erro;
   }
+  return obterDevolucao(ctx, id);
+}
+
+/** Anota a NF-e de devolução emitida fora do Elo. Chave vazia apaga a anotação (para corrigir engano). */
+export async function registrarNfeDevolucao(ctx: ContextoCompra, id: string, texto: unknown): Promise<DevolucaoDetalhe> {
+  const d = await achar(ctx.empresaId, id);
+  if (d.status !== "efetivada") throw new ErroDeNegocio("Efetive a devolução antes de registrar a nota.");
+  const digitado = typeof texto === "string" ? texto.trim() : "";
+  let chave: string | null = null;
+  if (digitado) {
+    const lida = lerChaveNfe(digitado);
+    if (!lida) throw new ErroDeNegocio("Chave de acesso inválida. Confira os 44 números do DANFE.");
+    const empresa = await prisma.empresa.findUniqueOrThrow({ where: { id: ctx.empresaId }, select: { documento: true } });
+    if (empresa.documento.length === 14 && lida.cnpjEmitente !== empresa.documento) throw new ErroDeNegocio("Essa nota não foi emitida pela sua empresa (o CNPJ da chave é outro).");
+    if (await prisma.devolucaoCompra.findFirst({ where: { empresaId: ctx.empresaId, nfChave: lida.chave, NOT: { id } }, select: { id: true } })) throw new ErroDeNegocio("Essa nota já está em outra devolução.");
+    chave = lida.chave;
+  }
+  await prisma.devolucaoCompra.updateMany({ where: { id, empresaId: ctx.empresaId, status: "efetivada" }, data: { nfChave: chave, atualizadoEm: new Date().toISOString() } });
   return obterDevolucao(ctx, id);
 }

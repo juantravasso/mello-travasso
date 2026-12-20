@@ -8,6 +8,8 @@ export interface ColunaRelatorio<T> {
   titulo: string;
   celula: (linha: T) => ReactNode;
   alinhar?: "direita";
+  /** Começa desmarcada. */
+  oculta?: boolean;
 }
 
 /**
@@ -34,7 +36,7 @@ export function Relatorio<T extends { id: string }>({
   carregando?: boolean;
   onFechar: () => void;
 }) {
-  const [ocultas, setOcultas] = useState<ReadonlySet<string>>(new Set());
+  const [ocultas, setOcultas] = useState<ReadonlySet<string>>(() => new Set(colunas.filter((c) => c.oculta).map((c) => c.titulo)));
   const visiveis = colunas.filter((c) => !ocultas.has(c.titulo));
   const alternar = (t: string) =>
     setOcultas((atual) => {

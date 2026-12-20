@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 import { PrismaClient } from "@prisma/client";
 import { cancelarCompra, efetivarCompra, obterCompra, salvarCompra, sugerirIdentificacao } from "../src/services/data/server/comprasCore.server";
-import { cancelarDevolucao, criarDevolucao, efetivarDevolucao, obterDevolucao, salvarDevolucao } from "../src/services/data/server/devolucaoCore.server";
+import { cancelarDevolucao, criarDevolucao, efetivarDevolucao, obterDevolucao, registrarNfeDevolucao, salvarDevolucao } from "../src/services/data/server/devolucaoCore.server";
 import { garantirDeposito } from "../src/services/data/server/depositoCore.server";
 
 // Compra por XML: identificação por código de barras, memória do fornecedor com conversão de unidade, aprendizado do
@@ -170,6 +170,25 @@ async function main() {
     await assert.rejects(() => obterDevolucao(estranho, novo), /não encontrada/);
     await assert.rejects(() => criarDevolucao(estranho, outra), /não encontrada/);
     await assert.rejects(() => salvarDevolucao(estranho, novo, entrada), /não encontrada/);
+  });
+
+  await teste("9. NF-e de devolução: só em devolução efetivada, emitida pela empresa e sem repetir", async () => {
+    const [primeira, segunda] = await prisma.devolucaoCompra.findMany({ where: { empresaId: e.id, status: "efetivada" }, orderBy: { numero: "asc" }, select: { id: true } });
+    const chave = (cnpj: string, numero: number) => {
+      const base = `332612${cnpj}55001${String(numero).padStart(9, "0")}100000001`;
+      let soma = 0;
+      [...base].reverse().forEach((d, i) => (soma += Number(d) * ((i % 8) + 2)));
+      return base + (soma % 11 < 2 ? 0 : 11 - (soma % 11));
+    };
+    const meu = String(Date.now()).padStart(14, "7").slice(-14);
+    await prisma.empresa.update({ where: { id: e.id }, data: { documento: meu } });
+    await assert.rejects(() => registrarNfeDevolucao(ctx, primeira!.id, chave("11222333000181", 5)), /CNPJ/);
+    await assert.rejects(() => registrarNfeDevolucao(ctx, primeira!.id, "123"), /inválida/);
+    const d = await registrarNfeDevolucao(ctx, primeira!.id, chave(meu, 77));
+    assert.deepEqual([d.nfDevolucao?.numero, d.nfDevolucao?.serie], ["77", "1"]);
+    await assert.rejects(() => registrarNfeDevolucao(ctx, segunda!.id, chave(meu, 77)), /outra devolução/);
+    await assert.rejects(() => registrarNfeDevolucao({ empresaId: "00000000-0000-4000-8000-000000000000", nome: "x" }, primeira!.id, ""), /não encontrada/);
+    assert.equal((await registrarNfeDevolucao(ctx, primeira!.id, "")).nfDevolucao, undefined);
   });
 }
 

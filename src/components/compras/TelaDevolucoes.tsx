@@ -33,6 +33,7 @@ const COLUNAS: Coluna<DevolucaoResumo>[] = [
   { titulo: "Fornecedor", celula: (d) => d.fornecedorNome, valor: (d) => d.fornecedorNome },
   { titulo: "Compra", celula: (d) => formatarNumeroCompra(d.compraNumero), valor: (d) => d.compraNumero },
   { titulo: "NF", celula: (d) => d.numeroNf ?? "—" },
+  { titulo: "NF de devolução", celula: (d) => d.nfDevolucao?.numero ?? "—" },
   { titulo: "Aberta em", celula: (d) => formatarData(d.criadoEm.slice(0, 10)), valor: (d) => d.criadoEm },
   { titulo: "Motivo", celula: (d) => d.motivo || "—" },
   { titulo: "Valor", celula: (d) => formatarMoeda(d.total), valor: (d) => d.total, alinhar: "direita" },

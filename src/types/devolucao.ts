@@ -35,6 +35,8 @@ export interface DevolucaoResumo {
   motivo: string;
   total: number;
   criadoEm: string;
+  /** NF-e de devolução registrada (emitida fora do Elo). */
+  nfDevolucao?: { chave: string; numero: string; serie: string };
 }
 
 export interface DevolucaoDetalhe extends DevolucaoResumo {

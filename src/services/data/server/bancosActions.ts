@@ -17,7 +17,7 @@ import type {
   SalvarContaBancariaInput,
   TransferenciaInput,
 } from "@/types";
-import { linhasPorConta } from "./bancosCore.server";
+import { contaAtiva, linhasPorConta, transferirEntreContasDaEmpresa } from "./bancosCore.server";
 import { planoDaEmpresa } from "./planoContas.server";
 import { ErroDeNegocio, executar } from "./resultado.server";
 
@@ -66,14 +66,6 @@ function validar<T>(schema: z.ZodType<T>, entrada: unknown): T {
 const ver = () => exigirGestaoAction("bancos");
 const mexer = () => exigirGestaoEscritaAction("bancos");
 
-/** Conta ativa da empresa, para receber um lançamento na data. */
-async function contaAtiva(empresaId: string, id: string, data: string) {
-  const conta = await prisma.contaBancaria.findFirst({ where: { id, empresaId, ativa: true } });
-  if (!conta) throw new ErroDeNegocio("Conta bancária não encontrada ou desativada.");
-  if (data < conta.dataSaldoInicial) throw new ErroDeNegocio(`A data é anterior ao saldo inicial da conta ${conta.nome}.`);
-  if (data > hojeNoBrasil()) throw new ErroDeNegocio("A data não pode ser no futuro. Para o que vai acontecer, lance uma conta a pagar ou a receber.");
-  return conta;
-}
 
 export async function carregarPainelBancos(): Promise<PainelBancos> {
   const sessao = await ver();
@@ -236,22 +228,7 @@ export async function lancarMovimentoBancario(entrada: MovimentoBancarioInput): 
 export async function transferirEntreContas(entrada: TransferenciaInput): Promise<ResultadoAction<null>> {
   return executar(async () => {
     const sessao = await mexer();
-    const d = validar(transferenciaSchema, entrada);
-    if (d.origemId === d.destinoId) throw new ErroDeNegocio("Escolha contas diferentes.");
-    await contaAtiva(sessao.empresaId, d.origemId, d.data);
-    await contaAtiva(sessao.empresaId, d.destinoId, d.data);
-    await prisma.transferenciaBancaria.create({
-      data: {
-        empresaId: sessao.empresaId,
-        origemId: d.origemId,
-        destinoId: d.destinoId,
-        valorCentavos: paraCentavos(d.valor),
-        data: d.data,
-        descricao: d.descricao ?? "",
-        criadoPorNome: sessao.nome,
-        criadoEm: new Date().toISOString(),
-      },
-    });
+    await transferirEntreContasDaEmpresa({ empresaId: sessao.empresaId, nome: sessao.nome }, validar(transferenciaSchema, entrada));
     return null;
   });
 }

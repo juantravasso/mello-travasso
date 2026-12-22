@@ -1,6 +1,8 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import { paraCentavos } from "@/lib/centavos";
 import { saldoDaConta, type LinhaExtrato } from "@/lib/erp/bancos";
+import { ErroDeNegocio } from "./resultado.server";
 
 // Saldos e movimentos das contas, sem depender da sessão: quem chama (site ou assistente) já conferiu o acesso.
 
@@ -66,4 +68,35 @@ export async function saldosDasContas(empresaId: string): Promise<{ nome: string
     linhasPorConta(empresaId),
   ]);
   return contas.map((c) => ({ nome: c.nome, centavos: saldoDaConta(Number(c.saldoInicialCentavos), c.dataSaldoInicial, linhas.get(c.id) ?? []) }));
+}
+
+const hojeNoBrasil = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+
+/** Conta ativa da empresa, para receber um lançamento na data. */
+export async function contaAtiva(empresaId: string, id: string, data: string) {
+  const conta = await prisma.contaBancaria.findFirst({ where: { id, empresaId, ativa: true } });
+  if (!conta) throw new ErroDeNegocio("Conta bancária não encontrada ou desativada.");
+  if (data < conta.dataSaldoInicial) throw new ErroDeNegocio(`A data é anterior ao saldo inicial da conta ${conta.nome}.`);
+  if (data > hojeNoBrasil()) throw new ErroDeNegocio("A data não pode ser no futuro. Para o que vai acontecer, lance uma conta a pagar ou a receber.");
+  return conta;
+}
+
+/** Transferência entre duas contas da empresa (dados já validados). Ninguém vê saldo negativo apagado: só se estorna depois. */
+export async function transferirEntreContasDaEmpresa(ctx: { empresaId: string; nome: string }, d: { origemId: string; destinoId: string; valor: number; data: string; descricao?: string }): Promise<{ origem: string; destino: string }> {
+  if (d.origemId === d.destinoId) throw new ErroDeNegocio("Escolha contas diferentes.");
+  const origem = await contaAtiva(ctx.empresaId, d.origemId, d.data);
+  const destino = await contaAtiva(ctx.empresaId, d.destinoId, d.data);
+  await prisma.transferenciaBancaria.create({
+    data: {
+      empresaId: ctx.empresaId,
+      origemId: d.origemId,
+      destinoId: d.destinoId,
+      valorCentavos: paraCentavos(d.valor),
+      data: d.data,
+      descricao: d.descricao ?? "",
+      criadoPorNome: ctx.nome,
+      criadoEm: new Date().toISOString(),
+    },
+  });
+  return { origem: origem.nome, destino: destino.nome };
 }

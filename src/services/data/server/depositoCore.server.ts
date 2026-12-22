@@ -123,7 +123,7 @@ async function depositoDe(tx: Prisma.TransactionClient, empresaId: string, id: s
 }
 
 /** Quanto de um produto está destinado a um projeto (o que foi menos o que voltou) e o valor médio com que foi. */
-async function destinadoAoProjeto(tx: Prisma.TransactionClient, empresaId: string, produtoId: string, obraId: string) {
+export async function destinadoAoProjeto(tx: Prisma.TransactionClient | typeof prisma, empresaId: string, produtoId: string, obraId: string) {
   const movimentos = await tx.movimentoEstoque.findMany({
     where: { empresaId, produtoId, obraId, tipo: { in: ["entrada", "saida"] } },
     select: { tipo: true, quantidade: true, valorUnitario: true },

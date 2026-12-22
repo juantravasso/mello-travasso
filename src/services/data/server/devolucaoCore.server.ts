@@ -23,7 +23,7 @@ function lerItens(json: Prisma.JsonValue): ItemDevolucao[] {
 }
 
 /** O que a compra trouxe e quanto ainda não está em outra devolução (só a cancelada libera a quantidade). */
-async function devolviveis(empresaId: string, compraId: string, ignorar?: string): Promise<ItemDevolvivel[]> {
+export async function devolviveis(empresaId: string, compraId: string, ignorar?: string): Promise<ItemDevolvivel[]> {
   const [itens, outras] = await Promise.all([
     prisma.compraItem.findMany({ where: { compraId, compra: { empresaId } }, orderBy: { ordem: "asc" }, include: { produto: { select: { nome: true, unidade: true } } } }),
     prisma.devolucaoCompra.findMany({ where: { empresaId, compraId, status: { not: "cancelada" }, ...(ignorar ? { NOT: { id: ignorar } } : {}) }, select: { itens: true } }),

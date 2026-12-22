@@ -9,6 +9,7 @@ import {
   type Rateio,
 } from "@/lib/estoque/rateio";
 import { dataDaBaixaAutomatica, deveBaixarSozinha, proximoVencimento } from "@/lib/formaPagamento";
+import { hojeISO } from "@/lib/formatadores";
 import { capturaSchema } from "@/lib/validacao/captura";
 import type { EntradaCaptura, ResultadoCaptura } from "@/types";
 import {
@@ -98,7 +99,7 @@ export async function registrarCaptura(
       : dados.obraId;
 
   const agora = new Date().toISOString();
-  const hoje = agora.slice(0, 10);
+  const hoje = hojeISO();
   const parcelamentoId = parcelas ? randomUUID() : undefined;
   // O que a empresa configurou para esta forma de pagamento: baixa automática (dinheiro, PIX…) e dia fixo de vencimento
   // (cartão de crédito). Parcelas escolhidas à mão nunca baixam sozinhas nem mudam de data.

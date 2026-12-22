@@ -8,8 +8,9 @@ export function formatarData(dataISO: string): string {
   return `${dia}/${mes}/${ano}`;
 }
 
+/** O dia de hoje no Brasil (aaaa-mm-dd). O UTC vira o dia seguinte às 21h de Brasília, e o lançamento sairia com a data de amanhã. */
 export function hojeISO(): string {
-  return new Date().toISOString().slice(0, 10);
+  return new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
 }
 
 export function formatarDataHora(dataHoraISO: string): string {

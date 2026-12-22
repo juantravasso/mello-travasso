@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { deCentavos, paraCentavos } from "@/lib/centavos";
 import { formatarNumeroCompra } from "@/lib/compras";
 import { abaterParcelas, reduzirRateio } from "@/lib/erp/compra";
-import { formatarMoeda } from "@/lib/formatadores";
+import { formatarMoeda, hojeISO } from "@/lib/formatadores";
 import { lerChaveNfe } from "@/lib/nfe/chaveAcesso";
 import { devolucaoSchema, efetivarDevolucaoSchema, idCompraSchema } from "@/lib/validacao/compra";
 import type { DevolucaoDetalhe, DevolucaoResumo, ItemDevolucao, ItemDevolvivel, StatusDevolucao } from "@/types/devolucao";
@@ -258,7 +258,7 @@ export async function efetivarDevolucao(ctx: ContextoCompra, entrada: unknown): 
               tipo: "receber",
               obraId: d.depositoId,
               valorCentavos: aReceber,
-              dataLancamento: agora.slice(0, 10),
+              dataLancamento: hojeISO(),
               dataVencimento: vencimento,
               status: "em_aberto",
               favorecidoOuCliente: d.compra.fornecedorNome,

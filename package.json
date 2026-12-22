@@ -20,6 +20,7 @@
     "testar:whatsapp-compra": "node --conditions=react-server --import tsx --env-file=.env.local scripts/testar-whatsapp-compra.ts",
     "testar:whatsapp-estoque": "node --conditions=react-server --import tsx --env-file=.env.local scripts/testar-whatsapp-estoque.ts",
     "testar:whatsapp-cadastros": "node --conditions=react-server --import tsx --env-file=.env.local scripts/testar-whatsapp-cadastros.ts",
+    "testar:whatsapp-edicao": "node --conditions=react-server --import tsx --env-file=.env.local scripts/testar-whatsapp-edicao.ts",
     "testar:whatsapp-relatorios": "node --conditions=react-server --import tsx --env-file=.env.local scripts/testar-whatsapp-relatorios.ts",
     "testar:whatsapp-foto": "node --conditions=react-server --import tsx --env-file=.env.local scripts/testar-whatsapp-foto.ts",
     "comparar:modelos-nota": "node --conditions=react-server --import tsx --env-file=.env.local scripts/comparar-modelos-nota.ts",

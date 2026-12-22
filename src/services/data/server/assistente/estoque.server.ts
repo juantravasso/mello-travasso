@@ -30,7 +30,7 @@ function contexto(ctx: ContextoFerramenta, escrever: boolean): ContextoDeposito 
 }
 
 /** Produto pelo nome, SKU ou código de barras. Ambíguo ou desconhecido vira pergunta. */
-async function produtoPeloNome(empresaId: string, dito: string): Promise<{ id: string; nome: string; unidade: string | null }> {
+export async function produtoPeloNome(empresaId: string, dito: string): Promise<{ id: string; nome: string; unidade: string | null }> {
   const alvo = normalizarBusca(dito);
   const produtos = await prisma.produto.findMany({
     where: { empresaId, ativo: true },
@@ -59,7 +59,7 @@ async function depositoPeloNome(empresaId: string, dito?: string): Promise<{ id:
   throw new PedidoIncompleto(`Pergunte de qual depósito: ${depositos.map((d) => d.nome).join("; ")}.`);
 }
 
-async function projetoPeloNome(empresaId: string, dito: string): Promise<{ id: string; nome: string }> {
+export async function projetoPeloNome(empresaId: string, dito: string): Promise<{ id: string; nome: string }> {
   const obras = await prisma.obra.findMany({
     where: { empresaId, ehDeposito: false, status: { in: ["em_andamento", "pausada"] } },
     select: { id: true, nome: true },

@@ -2,7 +2,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { normalizarDocumento, tipoPessoaDoDocumento } from "@/lib/documento";
-import { novoClienteSchema } from "@/lib/validacao/clientes";
+import { atualizarClienteSchema, novoClienteSchema } from "@/lib/validacao/clientes";
 import type { Cliente, IndicativoIE, MoedaCliente, NovoClienteInput, TipoEmailCliente, TipoPessoaCliente } from "@/types";
 import { ErroDeNegocio } from "./resultado.server";
 
@@ -104,4 +104,26 @@ export async function criarClienteDaEmpresa(empresaId: string, input: NovoClient
     }
   }
   throw new ErroDeNegocio("Não consegui gerar o código do cliente agora. Tente de novo.");
+}
+
+/** Altera só os campos enviados do cliente da empresa. CPF/CNPJ continua único. */
+export async function atualizarClienteDaEmpresa(empresaId: string, id: string, input: Partial<NovoClienteInput>): Promise<Cliente> {
+  const parsed = atualizarClienteSchema.safeParse(input);
+  if (!parsed.success) throw primeiroErro(parsed.error);
+  const dados = paraDados(parsed.data) as Record<string, unknown> & { documento?: string };
+
+  const atual = await prisma.cliente.findFirst({ where: { id, empresaId: empresaId }, select: { id: true } });
+  if (!atual) throw new ErroDeNegocio("Cliente não encontrado.");
+  if (dados.documento) {
+    const outro = await prisma.cliente.findFirst({ where: { empresaId: empresaId, documento: dados.documento, NOT: { id } }, select: { razaoSocial: true, codigo: true } });
+    if (outro) throw new ErroDeNegocio(`Já existe um cliente com este CPF/CNPJ: ${outro.razaoSocial} (código ${outro.codigo}).`);
+    (dados as Record<string, unknown>).tipoPessoa = tipoPessoaDoDocumento(dados.documento);
+  }
+  try {
+    await prisma.cliente.updateMany({ where: { id, empresaId: empresaId }, data: { ...(dados as Prisma.ClienteUncheckedUpdateManyInput), atualizadoEm: new Date().toISOString() } });
+  } catch (e) {
+    if (erroDeUnicidade(e) === "documento") throw new ErroDeNegocio("Já existe um cliente com este CPF/CNPJ.");
+    throw e;
+  }
+  return paraCliente(await prisma.cliente.findFirstOrThrow({ where: { id, empresaId: empresaId } }));
 }

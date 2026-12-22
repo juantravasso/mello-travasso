@@ -4,11 +4,9 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { exigirGestaoAction, exigirGestaoEscritaAction } from "@/lib/auth/dal";
 import { ACESSO } from "@/lib/auth/modulos";
-import { tipoPessoaDoDocumento } from "@/lib/documento";
-import { atualizarClienteSchema } from "@/lib/validacao/clientes";
 import type { Cliente, FiltrosCliente, NovoClienteInput, OpcoesClientes, ResultadoAction } from "@/types";
-import { criarClienteDaEmpresa, erroDeUnicidade, paraCliente, paraDados, primeiroErro } from "./clientesCore.server";
-import { ErroDeNegocio, executar } from "./resultado.server";
+import { atualizarClienteDaEmpresa, criarClienteDaEmpresa, paraCliente } from "./clientesCore.server";
+import { executar } from "./resultado.server";
 
 // Cadastro de clientes. Regras: CPF/CNPJ obrigatório, válido e único na empresa; código sequencial por empresa; tudo
 // escopado à empresa da sessão. Documento, CEP e telefones ficam só com dígitos (a tela formata), para a busca achar
@@ -89,23 +87,6 @@ export async function criarCliente(input: NovoClienteInput): Promise<ResultadoAc
 export async function atualizarCliente(id: string, input: Partial<NovoClienteInput>): Promise<ResultadoAction<Cliente>> {
   return executar(async () => {
     const sessao = await exigirGestaoEscritaAction(...ACESSO.clientesAlterar);
-    const parsed = atualizarClienteSchema.safeParse(input);
-    if (!parsed.success) throw primeiroErro(parsed.error);
-    const dados = paraDados(parsed.data) as Record<string, unknown> & { documento?: string };
-
-    const atual = await prisma.cliente.findFirst({ where: { id, empresaId: sessao.empresaId }, select: { id: true } });
-    if (!atual) throw new ErroDeNegocio("Cliente não encontrado.");
-    if (dados.documento) {
-      const outro = await prisma.cliente.findFirst({ where: { empresaId: sessao.empresaId, documento: dados.documento, NOT: { id } }, select: { razaoSocial: true, codigo: true } });
-      if (outro) throw new ErroDeNegocio(`Já existe um cliente com este CPF/CNPJ: ${outro.razaoSocial} (código ${outro.codigo}).`);
-      (dados as Record<string, unknown>).tipoPessoa = tipoPessoaDoDocumento(dados.documento);
-    }
-    try {
-      await prisma.cliente.updateMany({ where: { id, empresaId: sessao.empresaId }, data: { ...(dados as Prisma.ClienteUncheckedUpdateManyInput), atualizadoEm: new Date().toISOString() } });
-    } catch (e) {
-      if (erroDeUnicidade(e) === "documento") throw new ErroDeNegocio("Já existe um cliente com este CPF/CNPJ.");
-      throw e;
-    }
-    return paraCliente(await prisma.cliente.findFirstOrThrow({ where: { id, empresaId: sessao.empresaId } }));
+    return atualizarClienteDaEmpresa(sessao.empresaId, id, input);
   });
 }

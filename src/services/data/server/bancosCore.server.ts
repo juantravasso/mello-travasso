@@ -1,7 +1,10 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 import { paraCentavos } from "@/lib/centavos";
+import { configuracaoPadrao } from "@/lib/formaPagamento";
 import { saldoDaConta, type LinhaExtrato } from "@/lib/erp/bancos";
+import { planoDaEmpresa } from "./planoContas.server";
 import { ErroDeNegocio } from "./resultado.server";
 
 // Saldos e movimentos das contas, sem depender da sessão: quem chama (site ou assistente) já conferiu o acesso.
@@ -99,4 +102,123 @@ export async function transferirEntreContasDaEmpresa(ctx: { empresaId: string; n
     },
   });
   return { origem: origem.nome, destino: destino.nome };
+}
+
+export interface ContaBancariaInput {
+  id?: string;
+  nome: string;
+  tipo: string;
+  banco?: string;
+  agencia?: string;
+  numero?: string;
+  saldoInicial: number;
+  dataSaldoInicial: string;
+  ativa?: boolean;
+  formas: string[];
+}
+
+/** Cria ou altera uma conta (dados já validados). Quem chama confere que é o dono: o saldo inicial muda o caixa. */
+export async function salvarContaBancariaDaEmpresa(empresaId: string, d: ContaBancariaInput): Promise<{ id: string }> {
+  if (d.dataSaldoInicial > hojeNoBrasil()) throw new ErroDeNegocio("A data do saldo inicial não pode ser no futuro.");
+  const outras = await prisma.contaBancaria.findMany({ where: { empresaId }, select: { id: true, nome: true } });
+  if (d.id && !outras.some((c) => c.id === d.id)) throw new ErroDeNegocio("Conta bancária não encontrada.");
+  if (outras.some((c) => c.id !== d.id && c.nome.toLowerCase() === d.nome.toLowerCase())) throw new ErroDeNegocio("Já existe uma conta com esse nome.");
+
+  const campos = {
+    nome: d.nome,
+    tipo: d.tipo,
+    banco: d.banco ?? "",
+    agencia: d.agencia ?? "",
+    numero: d.numero ?? "",
+    saldoInicialCentavos: paraCentavos(d.saldoInicial),
+    dataSaldoInicial: d.dataSaldoInicial,
+    ativa: d.ativa ?? true,
+  };
+  const agora = new Date().toISOString();
+  const formas = campos.ativa ? [...new Set(d.formas)] : [];
+  const id = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const contaId = d.id ?? (await tx.contaBancaria.create({ data: { ...campos, empresaId, criadoEm: agora } })).id;
+    if (d.id) await tx.contaBancaria.updateMany({ where: { id: d.id, empresaId }, data: campos });
+    await tx.configuracaoFormaPagamento.updateMany({ where: { empresaId, contaBancariaId: contaId, chave: { notIn: formas } }, data: { contaBancariaId: null, atualizadoEm: agora } });
+    for (const chave of formas) {
+      const padrao = configuracaoPadrao(chave);
+      await tx.configuracaoFormaPagamento.upsert({
+        where: { empresaId_chave: { empresaId, chave } },
+        create: { empresaId, chave, baixaAutomatica: padrao.baixaAutomatica, diaVencimento: padrao.diaVencimento, contaBancariaId: contaId, atualizadoEm: agora },
+        update: { contaBancariaId: contaId, atualizadoEm: agora },
+      });
+    }
+    return contaId;
+  });
+  return { id };
+}
+
+export interface MovimentoInput {
+  tipo: "entrada" | "saida";
+  contaBancariaId: string;
+  valor: number;
+  data: string;
+  descricao: string;
+  pessoa?: string;
+  categoria: string;
+  obraId?: string;
+}
+
+/** Entrada ou saída direto no banco: nasce como lançamento já baixado, e assim entra no DRE e no custo do projeto. */
+export async function lancarMovimentoBancarioDaEmpresa(ctx: { empresaId: string; nome: string }, d: MovimentoInput): Promise<{ conta: string }> {
+  const empresaId = ctx.empresaId;
+  const tipo = d.tipo === "entrada" ? "receber" : "pagar";
+  const conta = await contaAtiva(empresaId, d.contaBancariaId, d.data);
+  const plano = await planoDaEmpresa(empresaId, tipo);
+  if (!plano.some((c) => c.chave === d.categoria && c.ativo)) throw new ErroDeNegocio("Conta do plano de contas não encontrada ou desativada.");
+  if (d.obraId) {
+    const obra = await prisma.obra.findFirst({ where: { id: d.obraId, empresaId }, select: { ehDeposito: true } });
+    if (!obra || (obra.ehDeposito && tipo === "receber")) throw new ErroDeNegocio("Projeto não encontrado.");
+  }
+  const agora = new Date().toISOString();
+  await prisma.contaFinanceira.create({
+    data: {
+      empresaId,
+      tipo,
+      obraId: d.obraId ?? null,
+      valorCentavos: paraCentavos(d.valor),
+      dataLancamento: hojeNoBrasil(),
+      dataVencimento: d.data,
+      dataBaixa: d.data,
+      status: "baixada",
+      favorecidoOuCliente: d.pessoa || d.descricao,
+      descricao: d.descricao,
+      categoria: d.categoria,
+      comprovanteUrl: "",
+      contaBancariaId: conta.id,
+      movimentoAvulso: true,
+      historico: [{ id: crypto.randomUUID(), tipo: "baixa", usuario: ctx.nome, data: agora, detalhes: `Lançado direto na conta ${conta.nome}` }],
+      criadoEm: agora,
+      atualizadoEm: agora,
+    },
+  });
+  return { conta: conta.nome };
+}
+
+/** Desfaz uma entrada, saída ou transferência lançada pelo banco. Nada é apagado: fica cancelada no histórico. */
+export async function estornarMovimentoBancarioDaEmpresa(ctx: { empresaId: string; nome: string }, id: string, tipo: "entrada" | "saida" | "transferencia"): Promise<void> {
+  const empresaId = ctx.empresaId;
+  const agora = new Date().toISOString();
+  if (tipo === "transferencia") {
+    const r = await prisma.transferenciaBancaria.updateMany({ where: { id, empresaId, canceladaEm: null }, data: { canceladaEm: agora, canceladaPor: ctx.nome } });
+    if (r.count === 0) throw new ErroDeNegocio("Essa transferência já foi estornada.");
+    return;
+  }
+  const conta = await prisma.contaFinanceira.findFirst({ where: { id, empresaId, movimentoAvulso: true, status: "baixada" } });
+  if (!conta) throw new ErroDeNegocio("Lançamento não encontrado ou já estornado.");
+  const historico = (conta.historico as unknown as Prisma.JsonArray) ?? [];
+  await prisma.contaFinanceira.updateMany({
+    where: { id, empresaId, status: "baixada" },
+    data: {
+      status: "cancelada",
+      motivoCancelamento: "Estornado no banco",
+      historico: [...historico, { id: crypto.randomUUID(), tipo: "cancelamento", usuario: ctx.nome, data: agora, detalhes: "Estornado no banco" }],
+      atualizadoEm: agora,
+    },
+  });
 }

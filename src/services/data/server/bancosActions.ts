@@ -1,12 +1,10 @@
 "use server";
 
 import { z } from "zod";
-import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { exigirGestaoAction, exigirGestaoEscritaAction } from "@/lib/auth/dal";
 import { ACESSO } from "@/lib/auth/modulos";
-import { deCentavos, paraCentavos } from "@/lib/centavos";
-import { configuracaoPadrao } from "@/lib/formaPagamento";
+import { deCentavos } from "@/lib/centavos";
 import { montarExtrato, saldoDaConta, TIPOS_CONTA_BANCARIA, type TipoContaBancaria } from "@/lib/erp/bancos";
 import type {
   ExtratoBancario,
@@ -17,13 +15,11 @@ import type {
   SalvarContaBancariaInput,
   TransferenciaInput,
 } from "@/types";
-import { contaAtiva, linhasPorConta, transferirEntreContasDaEmpresa } from "./bancosCore.server";
-import { planoDaEmpresa } from "./planoContas.server";
+import { contaAtiva, estornarMovimentoBancarioDaEmpresa, lancarMovimentoBancarioDaEmpresa, linhasPorConta, salvarContaBancariaDaEmpresa, transferirEntreContasDaEmpresa } from "./bancosCore.server";
 import { ErroDeNegocio, executar } from "./resultado.server";
 
 const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida.");
 const valor = z.number().positive("Informe o valor.").max(100_000_000);
-const hojeNoBrasil = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
 
 const contaSchema = z
   .object({
@@ -148,40 +144,7 @@ export async function salvarContaBancaria(entrada: SalvarContaBancariaInput): Pr
   return executar(async () => {
     const sessao = await mexer();
     if (sessao.papel !== "dono") throw new ErroDeNegocio("Só o dono da empresa cria ou altera contas bancárias.");
-    const d = validar(contaSchema, entrada);
-    const empresaId = sessao.empresaId;
-    if (d.dataSaldoInicial > hojeNoBrasil()) throw new ErroDeNegocio("A data do saldo inicial não pode ser no futuro.");
-    const outras = await prisma.contaBancaria.findMany({ where: { empresaId }, select: { id: true, nome: true } });
-    if (d.id && !outras.some((c) => c.id === d.id)) throw new ErroDeNegocio("Conta bancária não encontrada.");
-    if (outras.some((c) => c.id !== d.id && c.nome.toLowerCase() === d.nome.toLowerCase())) throw new ErroDeNegocio("Já existe uma conta com esse nome.");
-
-    const campos = {
-      nome: d.nome,
-      tipo: d.tipo,
-      banco: d.banco ?? "",
-      agencia: d.agencia ?? "",
-      numero: d.numero ?? "",
-      saldoInicialCentavos: paraCentavos(d.saldoInicial),
-      dataSaldoInicial: d.dataSaldoInicial,
-      ativa: d.ativa ?? true,
-    };
-    const agora = new Date().toISOString();
-    const formas = campos.ativa ? [...new Set(d.formas)] : [];
-    const id = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      const contaId = d.id ?? (await tx.contaBancaria.create({ data: { ...campos, empresaId, criadoEm: agora } })).id;
-      if (d.id) await tx.contaBancaria.updateMany({ where: { id: d.id, empresaId }, data: campos });
-      await tx.configuracaoFormaPagamento.updateMany({ where: { empresaId, contaBancariaId: contaId, chave: { notIn: formas } }, data: { contaBancariaId: null, atualizadoEm: agora } });
-      for (const chave of formas) {
-        const padrao = configuracaoPadrao(chave);
-        await tx.configuracaoFormaPagamento.upsert({
-          where: { empresaId_chave: { empresaId, chave } },
-          create: { empresaId, chave, baixaAutomatica: padrao.baixaAutomatica, diaVencimento: padrao.diaVencimento, contaBancariaId: contaId, atualizadoEm: agora },
-          update: { contaBancariaId: contaId, atualizadoEm: agora },
-        });
-      }
-      return contaId;
-    });
-    return { id };
+    return salvarContaBancariaDaEmpresa(sessao.empresaId, validar(contaSchema, entrada));
   });
 }
 
@@ -189,38 +152,7 @@ export async function salvarContaBancaria(entrada: SalvarContaBancariaInput): Pr
 export async function lancarMovimentoBancario(entrada: MovimentoBancarioInput): Promise<ResultadoAction<null>> {
   return executar(async () => {
     const sessao = await mexer();
-    const d = validar(movimentoSchema, entrada);
-    const empresaId = sessao.empresaId;
-    const tipo = d.tipo === "entrada" ? "receber" : "pagar";
-    const conta = await contaAtiva(empresaId, d.contaBancariaId, d.data);
-    const plano = await planoDaEmpresa(empresaId, tipo);
-    if (!plano.some((c) => c.chave === d.categoria && c.ativo)) throw new ErroDeNegocio("Conta do plano de contas não encontrada ou desativada.");
-    if (d.obraId) {
-      const obra = await prisma.obra.findFirst({ where: { id: d.obraId, empresaId }, select: { ehDeposito: true } });
-      if (!obra || (obra.ehDeposito && tipo === "receber")) throw new ErroDeNegocio("Projeto não encontrado.");
-    }
-    const agora = new Date().toISOString();
-    await prisma.contaFinanceira.create({
-      data: {
-        empresaId,
-        tipo,
-        obraId: d.obraId ?? null,
-        valorCentavos: paraCentavos(d.valor),
-        dataLancamento: hojeNoBrasil(),
-        dataVencimento: d.data,
-        dataBaixa: d.data,
-        status: "baixada",
-        favorecidoOuCliente: d.pessoa || d.descricao,
-        descricao: d.descricao,
-        categoria: d.categoria,
-        comprovanteUrl: "",
-        contaBancariaId: conta.id,
-        movimentoAvulso: true,
-        historico: [{ id: crypto.randomUUID(), tipo: "baixa", usuario: sessao.nome, data: agora, detalhes: `Lançado direto na conta ${conta.nome}` }],
-        criadoEm: agora,
-        atualizadoEm: agora,
-      },
-    });
+    await lancarMovimentoBancarioDaEmpresa({ empresaId: sessao.empresaId, nome: sessao.nome }, validar(movimentoSchema, entrada));
     return null;
   });
 }
@@ -238,25 +170,7 @@ export async function estornarMovimentoBancario(id: string, tipo: "entrada" | "s
   return executar(async () => {
     const sessao = await mexer();
     validar(z.string().uuid(), id);
-    const empresaId = sessao.empresaId;
-    const agora = new Date().toISOString();
-    if (tipo === "transferencia") {
-      const r = await prisma.transferenciaBancaria.updateMany({ where: { id, empresaId, canceladaEm: null }, data: { canceladaEm: agora, canceladaPor: sessao.nome } });
-      if (r.count === 0) throw new ErroDeNegocio("Essa transferência já foi estornada.");
-      return null;
-    }
-    const conta = await prisma.contaFinanceira.findFirst({ where: { id, empresaId, movimentoAvulso: true, status: "baixada" } });
-    if (!conta) throw new ErroDeNegocio("Lançamento não encontrado ou já estornado.");
-    const historico = (conta.historico as unknown as Prisma.JsonArray) ?? [];
-    await prisma.contaFinanceira.updateMany({
-      where: { id, empresaId, status: "baixada" },
-      data: {
-        status: "cancelada",
-        motivoCancelamento: "Estornado no banco",
-        historico: [...historico, { id: crypto.randomUUID(), tipo: "cancelamento", usuario: sessao.nome, data: agora, detalhes: "Estornado no banco" }],
-        atualizadoEm: agora,
-      },
-    });
+    await estornarMovimentoBancarioDaEmpresa({ empresaId: sessao.empresaId, nome: sessao.nome }, id, tipo);
     return null;
   });
 }

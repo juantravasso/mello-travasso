@@ -2,7 +2,6 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { dataLocal } from "@/lib/calendario/tempo";
-import { urlDoSite } from "@/lib/rede/site";
 import { RESPOSTAS_FOTO, textoDoRascunho, textoPerguntaDestino, type ItemDoResumo } from "@/lib/whatsapp/compraPorFoto";
 import { ACESSO, temAlgumModulo } from "@/lib/auth/modulos";
 import {
@@ -25,6 +24,7 @@ import {
 } from "@/lib/whatsapp/comprovante";
 import { ehNao, ehSim } from "@/lib/whatsapp/assistente";
 import type { MensagemRecebida } from "@/lib/whatsapp/vinculo";
+import { registrarNaConversa } from "./assistente/assistenteCore.server";
 import { registrarCaptura } from "./capturaCore.server";
 import { baixarConta, criarConta } from "./contasCore.server";
 import { registrarEvento } from "./eventosCore.server";
@@ -90,7 +90,7 @@ async function darBaixa(autor: AutorWhatsapp, pendenciaId: string, dados: DadosC
   // O comprovante vai junto, sem trocar um que a conta já tenha.
   await prisma.contaFinanceira.updateMany({ where: { id: conta.id, empresaId: autor.empresaId, comprovanteUrl: "" }, data: { comprovanteUrl: fotoDataUrl } });
   await registrarEvento(prisma, { tipo: "whatsapp_comprovante_baixa", empresaId: autor.empresaId, usuarioId: autor.usuarioId, chave: `whatsapp_comprovante_baixa:${conta.id}` });
-  await responder(textoBaixaFeita({ ...dados, conta, link: `${urlDoSite()}/contas-a-pagar/${conta.id}` }));
+  await responder(textoBaixaFeita({ ...dados, conta }));
   return "baixado";
 }
 
@@ -148,7 +148,10 @@ async function lancar(autor: AutorWhatsapp, pendenciaId: string, dados: DadosCom
       };
   const conta = await prisma.contaFinanceira.findUnique({ where: { id: resultado.contaId }, select: { status: true } });
   await registrarEvento(prisma, { tipo: "whatsapp_comprovante_lancado", empresaId: autor.empresaId, usuarioId: autor.usuarioId, chave: `whatsapp_comprovante:${resultado.contaId}` });
-  await responder(textoContaLancada({ ...dados, projeto: projeto?.nome ?? null, baixada: conta?.status === "baixada", link: `${urlDoSite()}/contas-a-pagar/${resultado.contaId}` }));
+  const texto = textoContaLancada({ ...dados, projeto: projeto?.nome ?? null, baixada: conta?.status === "baixada" });
+  await responder(texto);
+  // O assistente precisa saber de qual conta se trata se a pessoa disser "paguei essa" ou "muda o projeto".
+  await registrarNaConversa(autor.usuarioId, autor.empresaId, "(enviei um comprovante)", `${texto}\n[ref ${resultado.contaId.slice(0, 8)}]`);
   return "lancado";
 }
 

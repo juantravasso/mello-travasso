@@ -25,7 +25,6 @@ export interface DadosResumoDiario {
   receberAtrasado: { total: number; quantidade: number } | null;
   /** Compromissos de hoje; null sem acesso ao calendário. */
   agenda: { hora: string | null; titulo: string }[] | null;
-  link: string;
 }
 
 const real = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -58,7 +57,7 @@ export function textoResumoDiario(d: DadosResumoDiario): string | null {
   return [
     `Bom dia, ${primeiroNome}! Seu resumo de ${d.hoje.slice(8, 10)}/${d.hoje.slice(5, 7)}:`,
     ...partes.map((p) => p.join("\n")),
-    `Ver no app: ${d.link}`,
+    "Para ver os detalhes ou dar baixa, é só me responder por aqui.",
     `_Para não receber mais, responda "parar resumo diário"._`,
   ].join("\n\n");
 }

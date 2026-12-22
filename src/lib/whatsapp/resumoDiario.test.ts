@@ -10,7 +10,6 @@ const base: DadosResumoDiario = {
   pagarAtrasado: { total: 0, quantidade: 0 },
   receberAtrasado: { total: 0, quantidade: 0 },
   agenda: [],
-  link: "https://exemplo.test/dashboard",
 };
 
 test("dia sem nada: nenhuma mensagem", () => {

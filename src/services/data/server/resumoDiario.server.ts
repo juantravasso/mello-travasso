@@ -1,7 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { ACESSO, MODULOS_DE_GESTAO, temAlgumModulo } from "@/lib/auth/modulos";
-import { urlDoSite } from "@/lib/rede/site";
 import { agoraNoFuso } from "@/lib/whatsapp/assistente";
 import { configWhatsapp, enviarTexto } from "@/lib/whatsapp/cliente.server";
 import { HORA_RESUMO_DIARIO, textoResumoDiario, type TotalResumo } from "@/lib/whatsapp/resumoDiario";
@@ -93,7 +92,6 @@ export async function processarResumosDiarios(opcoes: OpcoesResumoDiario = {}): 
         pagarAtrasado: resumo?.pagarAtrasado ?? null,
         receberAtrasado: resumo?.receberAtrasado ?? null,
         agenda: agenda ? agenda.itens.filter((c) => c.status === "agendado").map((c) => ({ hora: c.diaInteiro ? null : (c.horaInicio ?? null), titulo: c.titulo })) : null,
-        link: `${urlDoSite()}/dashboard`,
       });
       if (!texto) {
         r.vazios++;

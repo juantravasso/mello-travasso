@@ -15,7 +15,7 @@ import { baixarConta } from "../contasCore.server";
 import { garantirDeposito } from "../depositoCore.server";
 import { resolverProdutoComTx } from "../estoqueCore.server";
 import { listarRecebidas, xmlDaRecebida } from "../notasRecebidasCore.server";
-import { data, ferramenta, PedidoIncompleto, type ContextoFerramenta, type Ferramenta } from "./ferramentas.server";
+import { contaBancariaPeloNome, data, ferramenta, PedidoIncompleto, type ContextoFerramenta, type Ferramenta } from "./ferramentas.server";
 
 // Compra de mercadoria inteira pela conversa. Montar e ajustar o RASCUNHO grava na hora (não mexe em estoque nem em
 // dinheiro); efetivar e cancelar só com o SIM da pessoa.
@@ -261,14 +261,7 @@ const concluirCompra = ferramenta({
     const compra = await rascunhoDaConversa(c, a.compra);
     if (compra.valorTotal <= 0) throw new PedidoIncompleto("A compra está sem valor. Pergunte quanto custou.");
 
-    let conta: { id: string; nome: string } | null = null;
-    if (a.conta_bancaria) {
-      const contas = await prisma.contaBancaria.findMany({ where: { empresaId: c.empresaId, ativa: true }, select: { id: true, nome: true } });
-      const alvo = normalizarBusca(a.conta_bancaria);
-      const achadas = contas.filter((b) => normalizarBusca(b.nome).includes(alvo));
-      if (achadas.length !== 1) throw new PedidoIncompleto(`Pergunte de qual conta saiu: ${contas.map((b) => b.nome).join("; ") || "nenhuma cadastrada"}.`);
-      conta = achadas[0]!;
-    }
+    const conta = a.conta_bancaria ? await contaBancariaPeloNome(c.empresaId, a.conta_bancaria) : null;
 
     const novos = compra.itens.filter((i) => !i.produtoId).map((i) => i.descricao);
     const pagoEm = a.ja_pago ? (a.pago_em ?? ctx.hoje) : undefined;

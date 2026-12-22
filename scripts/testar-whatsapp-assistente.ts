@@ -234,7 +234,7 @@ async function main(): Promise<void> {
     assert.equal(r2.is_error, true);
     const a = await acoes(c.usuarioId);
     assert.deepEqual(a.map((x) => [x.ferramenta, x.status]).sort(), [["apagar_tudo", "negada"], ["listar_contas", "invalida"]]);
-    assert.deepEqual(f.pedidos[0].tools.map((t) => t.name), ["listar_contas", "resumo_financeiro", "detalhar_conta", "saldo_bancario", "quem_me_deve", "margem_projeto", "consultar_estoque", "consultar_orcamentos", "resultado_dre", "consultar_notas_fiscais", "desempenho_vendas", "resumo_diario", "lancar_conta", "dar_baixa", "alterar_conta", "cancelar_conta", "ver_compra", "lancar_compra", "ajustar_compra", "concluir_compra", "cancelar_compra", "notas_na_sefaz", "compra_pela_chave", "criar_projeto", "encerrar_projeto", "listar_compromissos", "criar_lembrete", "avisar_antes", "cancelar_compromisso"]);
+    assert.deepEqual(f.pedidos[0].tools.map((t) => t.name), ["listar_contas", "resumo_financeiro", "detalhar_conta", "saldo_bancario", "quem_me_deve", "margem_projeto", "consultar_estoque", "consultar_orcamentos", "resultado_dre", "consultar_notas_fiscais", "desempenho_vendas", "resumo_diario", "lancar_conta", "dar_baixa", "alterar_conta", "cancelar_conta", "desfazer_baixa", "ver_compra", "lancar_compra", "ajustar_compra", "concluir_compra", "cancelar_compra", "notas_na_sefaz", "compra_pela_chave", "criar_projeto", "encerrar_projeto", "listar_compromissos", "criar_lembrete", "avisar_antes", "cancelar_compromisso"]);
   });
 
   await teste("7. falar com atendente: robô fica quieto; ASSISTENTE devolve; resposta do atendente no aparelho renova", async () => {
@@ -357,7 +357,7 @@ async function main(): Promise<void> {
     assert.equal(conta.status, "em_aberto");
     assert.equal((conta.historico as { usuario: string }[])[0].usuario, "Maria Obras", "histórico com quem pediu, igual ao site");
     assert.match(f.enviadas.at(-1)!, /Pronto! Conta a pagar lançada/);
-    assert.ok(f.enviadas.at(-1)!.includes(`/contas-a-pagar/${conta.id}`));
+    assert.doesNotMatch(f.enviadas.at(-1)!, /http/);
     const ultima = (await acoes(c.usuarioId)).at(-1)!;
     assert.equal(ultima.status, "executada");
     assert.equal(ultima.registroId, conta.id);

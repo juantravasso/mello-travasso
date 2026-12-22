@@ -32,7 +32,7 @@ import { contaPadraoDaForma } from "./contaBancariaCore.server";
 import { ErroDeNegocio, executar } from "./resultado.server";
 import { deCentavos, paraCentavos } from "@/lib/centavos";
 import { calcularBaixa } from "@/lib/erp/baixa";
-import { escalarRateios } from "@/lib/estoque/rateio";
+import { destinoPrincipal, escalarRateios, type Rateio } from "@/lib/estoque/rateio";
 
 // Regra de contas a pagar e a receber, sem depender da sessão de cookie: quem chama (a Server Action do site ou o
 // assistente do WhatsApp) já conferiu o login, o plano e o somente leitura, e passa aqui QUEM é e de qual empresa.
@@ -494,6 +494,42 @@ export async function baixarConta(ctx: ContextoContas, input: BaixarContaInput):
 
   const registro = await prisma.contaFinanceira.findFirstOrThrow({ where: { id: existente.id, empresaId: ctx.empresaId }, include: comRateios });
   return paraConta(registro);
+}
+
+/**
+ * Define a divisão de uma conta a pagar EM ABERTO entre projetos (e, se vier, o valor novo). Uma parte só tira a divisão
+ * e leva a conta inteira para aquele projeto. O projeto da conta passa a ser o da maior parte.
+ */
+export async function definirRateio(ctx: ContextoContas, contaId: string, partes: readonly Rateio[], valor?: number): Promise<ContaFinanceira> {
+  const existente = await prisma.contaFinanceira.findFirst({ where: { id: contaId, empresaId: ctx.empresaId }, include: comRateios });
+  if (!existente) throw new ErroDeNegocio("Conta não encontrada.");
+  exigirTipo(ctx, existente.tipo, ESCRITA);
+  if (existente.status !== "em_aberto") throw new ErroDeNegocio("Só é possível editar lançamentos em aberto.");
+  if (existente.tipo !== "pagar") throw new ErroDeNegocio("Só despesas podem ser divididas entre projetos.");
+  const total = valor === undefined ? Number(existente.valorCentavos) : paraCentavos(valor);
+  if (partes.length === 0 || partes.some((p) => p.valor <= 0) || partes.reduce((s, p) => s + paraCentavos(p.valor), 0) !== total) {
+    throw new ErroDeNegocio("As partes precisam somar o valor da conta.");
+  }
+  const ids = [...new Set(partes.map((p) => p.obraId))];
+  if (ids.length !== partes.length) throw new ErroDeNegocio("O mesmo projeto apareceu duas vezes na divisão.");
+  if ((await prisma.obra.count({ where: { id: { in: ids }, empresaId: ctx.empresaId } })) !== ids.length) throw new ErroDeNegocio("Projeto não encontrado.");
+
+  const historico = (existente.historico as unknown as EventoHistorico[]) ?? [];
+  await prisma.$transaction(async (tx) => {
+    const r = await tx.contaFinanceira.updateMany({
+      where: { id: contaId, empresaId: ctx.empresaId, status: "em_aberto", valorCentavos: existente.valorCentavos },
+      data: {
+        obraId: destinoPrincipal(partes)!,
+        valorCentavos: total,
+        historico: [...historico, evento("edicao", ctx.nome, partes.length > 1 ? `Dividida entre ${partes.length} projetos` : "Divisão removida")] as unknown as Prisma.InputJsonValue,
+        atualizadoEm: new Date().toISOString(),
+      },
+    });
+    if (r.count === 0) throw new ErroDeNegocio("Essa conta mudou enquanto você preenchia. Abra de novo.");
+    await tx.rateioConta.deleteMany({ where: { contaFinanceiraId: contaId } });
+    if (partes.length > 1) await tx.rateioConta.createMany({ data: partes.map((p) => ({ contaFinanceiraId: contaId, obraId: p.obraId, valorCentavos: paraCentavos(p.valor) })) });
+  });
+  return (await obterContaPorId(ctx, contaId))!;
 }
 
 /** Desfaz uma baixa: a conta volta a ficar em aberto pelo principal e o dinheiro sai dos saldos. */

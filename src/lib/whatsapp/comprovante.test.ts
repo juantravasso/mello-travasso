@@ -45,8 +45,8 @@ test("a pergunta do projeto numera os projetos", () => {
   assert.match(textoPerguntaProjeto([{ nome: "Casa Barra" }, { nome: "Reforma Tijuca" }]), /1\. Casa Barra\n2\. Reforma Tijuca/);
 });
 
-test("o resultado diz se a conta entrou paga ou em aberto e traz o link", () => {
-  const base = { valor: 350, data: "2026-11-20", favorecido: "José", rotuloCategoria: "Pagamento de funcionário", projeto: "Casa Barra", link: "https://x/contas-a-pagar/1" };
+test("o resultado diz se a conta entrou paga ou em aberto, sem mandar link", () => {
+  const base = { valor: 350, data: "2026-11-20", favorecido: "José", rotuloCategoria: "Pagamento de funcionário", projeto: "Casa Barra" };
   assert.match(textoContaLancada({ ...base, baixada: true }), /Pagamento de funcionário de R\$\s?350,00 para José, no projeto Casa Barra/);
   assert.match(textoContaLancada({ ...base, baixada: true }), /já entrou como paga/);
   assert.match(textoContaLancada({ ...base, baixada: false }), /em aberto/);
@@ -79,12 +79,12 @@ test("candidatasDeBaixa: valor igual e nome parecido ou vencimento perto; nome p
   assert.deepEqual(candidatasDeBaixa([conta({ id: "x", favorecido: "Padaria", vencimento: "2026-08-01" })], PIX), []);
 });
 
-test("a pergunta da baixa numera as contas e termina com 'Nenhuma'; a confirmação traz o link", () => {
+test("a pergunta da baixa numera as contas e termina com 'Nenhuma'; a confirmação não manda link", () => {
   const um = textoPerguntaBaixa(PIX, [conta({ id: "a", descricao: "Diária do pedreiro" })]);
   assert.match(um, /parece pagar esta conta/);
   assert.match(um, /1\. Diária do pedreiro · José da Silva ME · vence 26\/11\/2026\n2\. Nenhuma: lançar como um gasto novo/);
   assert.match(textoPerguntaBaixa(PIX, [conta({ id: "a" }), conta({ id: "b" })]), /uma destas contas/);
-  const ok = textoBaixaFeita({ ...PIX, conta: conta({ id: "a", descricao: "Diária do pedreiro" }), link: "https://x/contas-a-pagar/a" });
+  const ok = textoBaixaFeita({ ...PIX, conta: conta({ id: "a", descricao: "Diária do pedreiro" }) });
   assert.match(ok, /Dei baixa em Diária do pedreiro \(José da Silva ME, R\$\s?350,00\), paga em 24\/11\/2026/);
-  assert.match(ok, /https:\/\/x\/contas-a-pagar\/a/);
+  assert.doesNotMatch(ok, /http/);
 });

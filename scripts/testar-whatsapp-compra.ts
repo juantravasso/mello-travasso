@@ -9,7 +9,7 @@ import { processarFotoRecebida, type DependenciasFoto } from "../src/services/da
 import { gerarCodigoDeVinculo, tratarMensagemRecebida } from "../src/services/data/server/whatsappCore.server";
 import { deCentavos } from "../src/lib/centavos";
 
-// Compra de mercadoria inteira pelo WhatsApp: XML na conversa (ou lançamento sem nota), ajustes pelo assistente e
+// Compra de mercadoria e despesas inteiras pelo WhatsApp: XML na conversa (ou lançamento sem nota), ajustes pelo assistente e
 // efetivação com SIM. IA e WhatsApp FALSOS; banco DEMO, descartável; apaga só o que criou.
 
 const prisma = new PrismaClient();
@@ -199,6 +199,86 @@ async function main() {
     const r = await dizer(d.chatId, "lança uma compra", { nome: "lancar_compra", args: { fornecedor: "X", itens: [{ descricao: "Y", quantidade: 1, valor_unitario: 1 }] } });
     assert.match(r.falhas[0]!, /não disponível/);
     assert.equal(await prisma.compra.count({ where: { empresaId: d.empresaId } }), 0);
+  });
+  const obra = (empresaId: string, nome: string) => prisma.obra.create({ data: { empresaId, nome, cliente: "Cliente", status: "em_andamento", dataInicio: "2026-11-01", criadoEm: iso(), atualizadoEm: iso() } });
+  const contasDe = (empresaId: string) => prisma.contaFinanceira.findMany({ where: { empresaId }, include: { rateios: { orderBy: { valorCentavos: "desc" } } }, orderBy: [{ dataVencimento: "asc" }, { criadoEm: "asc" }] });
+  const confirmar = async (chatId: string, fala: string, nome: string, args: unknown) => {
+    const r = await dizer(chatId, fala, { nome, args });
+    assert.deepEqual(r.falhas, []);
+    assert.match(r.resposta, /\*SIM\*/);
+    return { resumo: r.resposta, ...(await dizer(chatId, "sim")) };
+  };
+
+  await teste("9. despesa parcelada e dividida entre dois projetos: cada parcela leva a mesma proporção", async () => {
+    const d = await criarConta();
+    const barra = await obra(d.empresaId, "Barra");
+    await obra(d.empresaId, "Centro");
+    const r = await confirmar(d.chatId, "aluguel de andaime 600 em 3x, 400 Barra e 200 Centro", "lancar_conta", {
+      tipo: "pagar", valor: 600, favorecido: "Andaimes", descricao: "Andaime", vencimento: "2027-01-10", parcelas: 3, divisao: [{ projeto: "Barra", valor: 400 }, { projeto: "Centro", valor: 200 }],
+    });
+    assert.match(r.resumo, /3 parcelas/);
+    assert.doesNotMatch(r.resposta, /http/);
+    const contas = await contasDe(d.empresaId);
+    assert.deepEqual(contas.map((c) => c.dataVencimento), ["2027-01-10", "2027-02-10", "2027-03-10"]);
+    assert.ok(contas.every((c) => c.obraId === barra.id && deCentavos(c.valorCentavos) === 200));
+    assert.deepEqual(contas[0]!.rateios.map((x) => deCentavos(x.valorCentavos)), [133.33, 66.67]);
+    assert.equal(new Set(contas.map((c) => c.parcelamentoId)).size, 1);
+  });
+
+  await teste("9b. despesa dividida paga em PIX (baixa automática) continua dividida e sai como paga", async () => {
+    const d = await criarConta();
+    await obra(d.empresaId, "Barra");
+    await obra(d.empresaId, "Centro");
+    await confirmar(d.chatId, "gasolina 80 no pix, metade cada", "lancar_conta", {
+      tipo: "pagar", valor: 80, favorecido: "Posto", descricao: "Gasolina", ja_pago: true, forma_pagamento: "pix", divisao: [{ projeto: "Barra" }, { projeto: "Centro" }],
+    });
+    const [conta] = await contasDe(d.empresaId);
+    assert.equal(conta!.status, "baixada");
+    assert.equal(conta!.formaPagamento, "pix");
+    assert.deepEqual(conta!.rateios.map((x) => deCentavos(x.valorCentavos)), [40, 40]);
+  });
+
+  await teste("10. divisão que não fecha o total vira pergunta; sem valores divide por igual", async () => {
+    const d = await criarConta();
+    await obra(d.empresaId, "Barra");
+    await obra(d.empresaId, "Centro");
+    const base = { tipo: "pagar", valor: 101, favorecido: "Frete", descricao: "Frete", vencimento: "2027-01-10" };
+    const errado = await dizer(d.chatId, "frete", { nome: "lancar_conta", args: { ...base, divisao: [{ projeto: "Barra", valor: 50 }, { projeto: "Centro", valor: 40 }] } });
+    assert.match(errado.falhas[0]!, /somar/);
+    await confirmar(d.chatId, "meio a meio", "lancar_conta", { ...base, divisao: [{ projeto: "Barra" }, { projeto: "Centro" }] });
+    assert.deepEqual((await contasDe(d.empresaId))[0]!.rateios.map((x) => deCentavos(x.valorCentavos)), [50.5, 50.5]);
+  });
+
+  await teste("11. pagamento parcial com juros, restante com novo vencimento, e desfazer a baixa", async () => {
+    const d = await criarConta();
+    await confirmar(d.chatId, "internet 100 dia 10", "lancar_conta", { tipo: "pagar", valor: 100, favorecido: "Vivo", descricao: "Internet", vencimento: "2027-01-10" });
+    const ref = (await contasDe(d.empresaId))[0]!.id.slice(0, 8);
+    const demais = await dizer(d.chatId, "paguei 200", { nome: "dar_baixa", args: { ref, valor_pago: 200 } });
+    assert.match(demais.falhas[0]!, /passou/);
+    const r = await confirmar(d.chatId, "paguei 40, teve 2 de juros, o resto vence dia 20", "dar_baixa", { ref, valor_pago: 40, juros: 2, vencimento_do_restante: "2027-01-20" });
+    assert.match(r.resposta, /60,00 em aberto/);
+    const contas = await contasDe(d.empresaId);
+    const aberta = contas.find((c) => c.status === "em_aberto")!;
+    const paga = contas.find((c) => c.status === "baixada")!;
+    assert.deepEqual([deCentavos(aberta.valorCentavos), aberta.dataVencimento, deCentavos(paga.valorCentavos)], [60, "2027-01-20", 42]);
+    await confirmar(d.chatId, "lancei errado, volta", "desfazer_baixa", { ref: paga.id.slice(0, 8), motivo: "lançado errado" });
+    assert.equal((await contasDe(d.empresaId)).filter((c) => c.status === "em_aberto").length, 2);
+  });
+
+  await teste("12. alterar: dividir depois, mudar o valor mantendo a proporção e voltar a um projeto só", async () => {
+    const d = await criarConta();
+    await obra(d.empresaId, "Barra");
+    const centro = await obra(d.empresaId, "Centro");
+    await confirmar(d.chatId, "tinta 90", "lancar_conta", { tipo: "pagar", valor: 90, favorecido: "Tintas", descricao: "Tinta", vencimento: "2027-01-10" });
+    const ref = (await contasDe(d.empresaId))[0]!.id.slice(0, 8);
+    await confirmar(d.chatId, "60 Barra 30 Centro", "alterar_conta", { ref, divisao: [{ projeto: "Barra", valor: 60 }, { projeto: "Centro", valor: 30 }] });
+    await confirmar(d.chatId, "na verdade foi 120", "alterar_conta", { ref, valor: 120, categoria: "fretes" });
+    let [conta] = await contasDe(d.empresaId);
+    assert.deepEqual([deCentavos(conta!.valorCentavos), conta!.categoria, ...conta!.rateios.map((x) => deCentavos(x.valorCentavos))], [120, "fretes", 80, 40]);
+    await confirmar(d.chatId, "tudo no Centro", "alterar_conta", { ref, projeto: "Centro" });
+    [conta] = await contasDe(d.empresaId);
+    assert.equal(conta!.obraId, centro.id);
+    assert.equal(conta!.rateios.length, 0);
   });
 }
 

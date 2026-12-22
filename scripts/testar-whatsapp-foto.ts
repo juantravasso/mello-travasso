@@ -249,7 +249,7 @@ async function main(): Promise<void> {
     assert.ok(contas[0].comprovanteUrl.startsWith("data:image/jpeg;base64,"));
     assert.equal(await prisma.pendenciaWhatsapp.count({ where: { empresaId: c.empresaId } }), 0, "a pergunta se encerra");
     assert.match(f.enviadas.at(-1)!, /Pagamento de funcionário de R\$\s?350,00 para José da Silva, no projeto Casa Barra/);
-    assert.ok(f.enviadas.at(-1)!.includes(`/contas-a-pagar/${contas[0].id}`));
+    assert.doesNotMatch(f.enviadas.at(-1)!, /http/);
     console.log(`         (conta do Pix entrou como: ${contas[0].status})`);
   });
 

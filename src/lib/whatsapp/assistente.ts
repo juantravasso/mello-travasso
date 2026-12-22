@@ -96,7 +96,7 @@ export const TEXTOS_ASSISTENTE = {
   voltei: "Voltei! Pode perguntar sobre suas contas, pagamentos e recebimentos.",
   limite: "Recebi muitas mensagens em pouco tempo. Espere alguns minutos e tente de novo.",
   limiteEmpresa: "O assistente atingiu o limite de mensagens de hoje da sua empresa. Amanhã ele volta; até lá, use o app.",
-  falha: "Não consegui responder agora. Tente de novo em alguns minutos ou abra o app.",
+  falha: "Não consegui responder agora. Tente de novo em alguns minutos.",
   semAcesso: "Sua conta não tem acesso a essas informações pelo WhatsApp. Fale com o responsável pela empresa.",
   suspensa: "A assinatura da sua empresa está suspensa, então o assistente fica pausado. Seus dados continuam no app; ao regularizar a assinatura, ele volta na hora.",
   longo: "Essa mensagem ficou longa demais para mim. Pode resumir o que precisa?",

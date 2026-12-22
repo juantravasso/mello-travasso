@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { saldosDasContas } from "../bancosCore.server";
 import { ACESSO, type ModuloChave } from "@/lib/auth/modulos";
 import type { ContaFinanceira } from "@/types";
+import { normalizarBusca } from "@/lib/rede/texto";
 import * as contas from "../contasCore.server";
 import type { ContextoContas } from "../contasCore.server";
 
@@ -45,6 +46,15 @@ export interface Proposta {
 export interface ResultadoEfetivacao {
   texto: string;
   registroId?: string;
+}
+
+/** Acha a conta bancária ativa pelo nome dito; ambígua ou desconhecida vira pergunta. */
+export async function contaBancariaPeloNome(empresaId: string, nome: string): Promise<{ id: string; nome: string }> {
+  const todas = await prisma.contaBancaria.findMany({ where: { empresaId, ativa: true }, select: { id: true, nome: true } });
+  const alvo = normalizarBusca(nome);
+  const achadas = todas.filter((b) => normalizarBusca(b.nome).includes(alvo));
+  if (achadas.length === 1) return achadas[0]!;
+  throw new PedidoIncompleto(`Pergunte de qual conta: ${todas.map((b) => b.nome).join("; ") || "nenhuma cadastrada"}.`);
 }
 
 /** Falta algo ou há ambiguidade: a mensagem vai para a IA, que pergunta à pessoa. Nada é gravado. */

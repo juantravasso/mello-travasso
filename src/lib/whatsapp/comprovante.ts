@@ -121,11 +121,11 @@ export function textoPerguntaBaixa(d: DadosComprovante, candidatas: readonly Con
   ].join("\n");
 }
 
-export function textoBaixaFeita(d: DadosComprovante & { conta: ContaCandidata; link: string }): string {
+export function textoBaixaFeita(d: DadosComprovante & { conta: ContaCandidata }): string {
   return [
     `Dei baixa em ${d.conta.descricao} (${d.conta.favorecido}, ${real(d.valor)}), paga em ${dataBr(d.data)}.`,
     "O comprovante ficou anexado à conta.",
-    `Ver ou corrigir: ${d.link}`,
+    "Se algo estiver errado, é só me dizer.",
   ].join("\n");
 }
 
@@ -142,18 +142,18 @@ export function textoEscolhaInvalida(max: number): string {
   return `Não entendi. Responda com um número de 1 a ${max}, ou CANCELAR.`;
 }
 
-export function textoContaLancada(d: DadosComprovante & { projeto: string | null; baixada: boolean; link: string }): string {
+export function textoContaLancada(d: DadosComprovante & { projeto: string | null; baixada: boolean }): string {
   return [
     `Lançado: ${d.rotuloCategoria ?? "gasto"} de ${real(d.valor)} para ${d.favorecido}, ${d.projeto ? `no projeto ${d.projeto}` : "sem projeto (despesa geral)"}.`,
-    d.baixada ? "A conta já entrou como paga, com o comprovante anexado." : "A conta entrou em aberto, com o comprovante anexado: confira e dê baixa no app.",
-    `Ver ou corrigir: ${d.link}`,
+    d.baixada ? "A conta já entrou como paga, com o comprovante anexado." : "A conta entrou em aberto, com o comprovante anexado. Para dar baixa, responda “paguei essa”.",
+    "Se algo estiver errado, é só me dizer.",
   ].join("\n");
 }
 
 export const TEXTOS_COMPROVANTE = {
   cancelado: "Cancelado. Nada foi lançado.",
-  semProjeto: "Para lançar um comprovante é preciso ter um projeto cadastrado. Cadastre no app e envie o comprovante de novo.",
-  semValor: "Não consegui ler o valor deste comprovante. Tente uma foto mais nítida ou lance pelo app.",
+  semProjeto: "Para lançar um comprovante é preciso ter um projeto cadastrado. Me diga o nome do projeto para eu cadastrar e envie o comprovante de novo.",
+  semValor: "Não consegui ler o valor deste comprovante. Tente uma foto mais nítida, ou me diga o valor e para quem foi.",
   expirado: "Essa pergunta expirou. Envie o comprovante de novo.",
   contaIndisponivel: "Essa conta já não está em aberto (alguém deu baixa ou cancelou). Nada foi alterado. Se precisar, envie o comprovante de novo.",
 } as const;

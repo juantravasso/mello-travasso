@@ -6,7 +6,7 @@ import { formatarNumeroCompra } from "@/lib/compras";
 import { ACESSO, temAlgumModulo } from "@/lib/auth/modulos";
 import { lerChaveNfe } from "@/lib/nfe/chaveAcesso";
 import { ErroXml } from "@/lib/nfe/xml";
-import { COMO_AJUSTAR } from "@/lib/whatsapp/compraConversa";
+import { comOrientacao } from "@/lib/whatsapp/compraConversa";
 import { MIMES_DE_FOTO, montarRascunhoDaFoto, RESPOSTAS_FOTO, TAMANHO_MAX_FOTO_BYTES, textoDoRascunho, type ItemDoResumo } from "@/lib/whatsapp/compraPorFoto";
 import { FORNECEDOR_NAO_LIDO } from "@/lib/whatsapp/compraPorFoto";
 import type { MidiaBaixada } from "@/lib/whatsapp/cliente.server";
@@ -80,7 +80,7 @@ async function identificarItens(autor: AutorWhatsapp, entrada: EntradaCompra): P
 async function responderRascunho(autor: AutorWhatsapp, compraId: string, pedido: string, responder: (t: string) => Promise<unknown>): Promise<void> {
   const ctx = { empresaId: autor.empresaId, nome: autor.nome };
   const { numero } = await prisma.compra.findFirstOrThrow({ where: { id: compraId, empresaId: autor.empresaId }, select: { numero: true } });
-  const texto = `${await textoDoRascunhoAtual(ctx, await rascunhoDaConversa(ctx, numero))}\n\n${COMO_AJUSTAR}`;
+  const texto = comOrientacao(await textoDoRascunhoAtual(ctx, await rascunhoDaConversa(ctx, numero)));
   await registrarEvento(prisma, { tipo: "whatsapp_compra_rascunho", empresaId: autor.empresaId, usuarioId: autor.usuarioId, chave: `whatsapp_compra:${compraId}` });
   await responder(texto);
   await registrarNaConversa(autor.usuarioId, autor.empresaId, pedido, texto);

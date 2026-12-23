@@ -3,7 +3,8 @@ import { after } from "next/server";
 import { obterModeloAssistente } from "@/services/ai/assistente.server";
 import { obterProvedorExtracaoIA } from "@/services/ai/provedor.server";
 import { obterTranscritor } from "@/services/ai/transcricao.server";
-import { baixarMidia, enviarTexto } from "@/lib/whatsapp/cliente.server";
+import { enviarEmail } from "@/lib/email/enviar.server";
+import { baixarMidia, enviarArquivo, enviarTexto } from "@/lib/whatsapp/cliente.server";
 import type { MensagemRecebida } from "@/lib/whatsapp/vinculo";
 import { conversarComAssistente } from "./assistente/assistenteCore.server";
 import { processarAudioRecebido } from "./assistente/audio.server";
@@ -28,7 +29,7 @@ export async function responderMensagemRecebida(mensagem: MensagemRecebida, orig
     // Transcrever + IA levam segundos: responde o webhook já e processa depois (after), dentro do maxDuration da rota.
     after(async () => {
       try {
-        await processarAudioRecebido(mensagem, { modelo: obterModeloAssistente(), enviar: enviarTexto, transcritor: obterTranscritor(), baixar: baixarMidia });
+        await processarAudioRecebido(mensagem, { modelo: obterModeloAssistente(), enviar: enviarTexto, enviarArquivo, enviarEmail, transcritor: obterTranscritor(), baixar: baixarMidia });
       } catch (erro) {
         console.error(`[webhooks/${origem}] áudio não processado:`, erro instanceof Error ? erro.name : "erro");
       }
@@ -59,7 +60,7 @@ export async function responderMensagemRecebida(mensagem: MensagemRecebida, orig
     // A IA leva segundos: responde o webhook já e conversa depois (after), dentro do maxDuration da rota.
     after(async () => {
       try {
-        await conversarComAssistente(mensagem, { modelo: obterModeloAssistente(), enviar: enviarTexto });
+        await conversarComAssistente(mensagem, { modelo: obterModeloAssistente(), enviar: enviarTexto, enviarArquivo, enviarEmail });
       } catch (erro) {
         console.error(`[webhooks/${origem}] assistente falhou:`, erro instanceof Error ? erro.name : "erro");
       }

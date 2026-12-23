@@ -93,10 +93,12 @@ export function sugerirProduto(
   const alvo = normalizarDescricao(item.descricao);
   const igual = produtos.find((p) => normalizarDescricao(p.nome) === alvo);
   if (igual) return { produtoId: igual.id, motivo: "nome" };
-  let melhor: { id: string; nota: number } | null = null;
+  let melhor: { id: string; nota: number; empate?: boolean } | null = null;
   for (const p of produtos) {
     const nota = similaridade(item.descricao, p.nome);
     if (nota >= LIMITE_PARECIDO && (!melhor || nota > melhor.nota)) melhor = { id: p.id, nota };
+    else if (melhor && nota === melhor.nota) melhor.empate = true;
   }
-  return melhor ? { produtoId: melhor.id, motivo: "parecido" } : null;
+  // Dois igualmente parecidos ("Cimento CP-II" de 25 e de 50 kg): quem escolhe é a pessoa.
+  return melhor && !melhor.empate ? { produtoId: melhor.id, motivo: "parecido" } : null;
 }

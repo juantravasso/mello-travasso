@@ -63,6 +63,30 @@ export async function baixarMidia(mensagem: MensagemRecebida, limiteBytes: numbe
   return { base64: buffer.toString("base64"), mimetype, bytes: buffer.byteLength };
 }
 
+export interface ArquivoParaEnviar {
+  nome: string;
+  mimetype: string;
+  base64: string;
+  legenda?: string;
+}
+
+/** Envia um documento (PDF) para um chat. Mesmos identificadores do texto. */
+export async function enviarArquivo(chatId: string, a: ArquivoParaEnviar): Promise<void> {
+  const cfg = configWhatsapp();
+  if (!cfg) throw new ErroWhatsapp(503);
+  const pedido: { caminho: string; cabecalhos: Record<string, string>; corpo: unknown } =
+    cfg.provedor === "uazapi"
+      ? { caminho: "/send/media", cabecalhos: { token: cfg.chave }, corpo: { number: chatId, type: "document", file: a.base64, docName: a.nome, mimetype: a.mimetype, text: a.legenda ?? "" } }
+      : { caminho: "/api/sendFile", cabecalhos: { "X-Api-Key": cfg.chave }, corpo: { session: cfg.sessao, chatId, file: { mimetype: a.mimetype, filename: a.nome, data: a.base64 }, caption: a.legenda } };
+  const resposta = await fetch(`${cfg.url}${pedido.caminho}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...pedido.cabecalhos },
+    body: JSON.stringify(pedido.corpo),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!resposta.ok) throw new ErroWhatsapp(resposta.status);
+}
+
 /** Envia texto para um chat (o identificador que chegou na mensagem: telefone, @c.us, @s.whatsapp.net ou @lid). */
 export async function enviarTexto(chatId: string, texto: string): Promise<void> {
   const cfg = configWhatsapp();

@@ -7,15 +7,16 @@ import { formasPagamento } from "@/lib/categorias";
 import { lerChaveNfe } from "@/lib/nfe/chaveAcesso";
 import { ErroXml } from "@/lib/nfe/xml";
 import { normalizarBusca } from "@/lib/rede/texto";
-import { ajustarParcelas, COMO_AJUSTAR, real, totalDaEntrada } from "@/lib/whatsapp/compraConversa";
+import { ajustarParcelas, comOrientacao, real, totalDaEntrada } from "@/lib/whatsapp/compraConversa";
 import type { CompraDetalhe, EntradaCompra, ItemCompra } from "@/types";
 import { cancelarCompra, efetivarCompra, salvarCompra, type ContextoCompra } from "../comprasCore.server";
-import { entradaDaCompra, fornecedorDaNota, identificarDaConversa, rascunhoDaConversa, rascunhoDoXml, textoDoRascunhoAtual } from "../compraConversaCore.server";
+import { entradaDaCompra, fornecedorDaNota, identificarDaConversa, itensParaEscolher, rascunhoDaConversa, rascunhoDoXml, textoDoRascunhoAtual } from "../compraConversaCore.server";
 import { baixarConta } from "../contasCore.server";
 import { garantirDeposito } from "../depositoCore.server";
 import { resolverProdutoComTx } from "../estoqueCore.server";
 import { listarRecebidas, xmlDaRecebida } from "../notasRecebidasCore.server";
-import { contaBancariaPeloNome, data, ferramenta, PedidoIncompleto, type ContextoFerramenta, type Ferramenta } from "./ferramentas.server";
+import { produtoPeloNome } from "./estoque.server";
+import { avisoDeEncerrado, contaBancariaPeloNome, data, ferramenta, PedidoIncompleto, type ContextoFerramenta, type Ferramenta } from "./ferramentas.server";
 
 // Compra de mercadoria inteira pela conversa. Montar e ajustar o RASCUNHO grava na hora (não mexe em estoque nem em
 // dinheiro); efetivar e cancelar só com o SIM da pessoa.
@@ -48,25 +49,16 @@ async function localPeloNome(c: ContextoCompra, nome: string): Promise<string> {
   const achadas = iguais.length > 0 ? iguais : obras.filter((o) => normalizarBusca(o.nome).includes(alvo));
   if (achadas.length === 1) return achadas[0]!.id;
   const opcoes = (achadas.length > 1 ? achadas : obras).slice(0, 10).map((o) => o.nome);
-  throw new PedidoIncompleto(`Não achei um único projeto "${nome}". Pergunte qual: ${["Depósito", ...opcoes].join("; ")}.`);
-}
-
-async function produtoPeloNome(c: ContextoCompra, nome: string): Promise<string> {
-  const produtos = await prisma.produto.findMany({ where: { empresaId: c.empresaId, ativo: true }, select: { id: true, nome: true } });
-  const alvo = normalizarBusca(nome);
-  const iguais = produtos.filter((p) => normalizarBusca(p.nome) === alvo);
-  const palavras = alvo.split(" ").filter(Boolean);
-  const achados = iguais.length > 0 ? iguais : produtos.filter((p) => palavras.every((w) => normalizarBusca(p.nome).includes(w)));
-  if (achados.length === 1) return achados[0]!.id;
-  if (achados.length > 1) throw new PedidoIncompleto(`Mais de um produto combina com "${nome}". Pergunte qual: ${achados.slice(0, 8).map((p) => p.nome).join("; ")}.`);
-  throw new PedidoIncompleto(`Não há produto "${nome}" no estoque. Pergunte se é para cadastrar um produto novo com esse nome (use produto_novo).`);
+  throw new PedidoIncompleto(`${(achadas.length === 0 && (await avisoDeEncerrado(c.empresaId, nome))) || `Não achei um único projeto "${nome}". `}Pergunte qual: ${["Depósito", ...opcoes].join("; ")}.`);
 }
 
 /** O que volta para a IA depois de gravar o rascunho: o texto pronto, para ela repassar sem alterar números. */
-async function resultadoDoRascunho(c: ContextoCompra, id: string) {
+async function resultadoDoRascunho(c: ContextoCompra, id: string, opcoes: { aviso?: string; seguir?: boolean } = {}) {
   const compra = await rascunhoPorId(c, id);
+  const texto = comOrientacao(await textoDoRascunhoAtual(c, compra), opcoes.aviso);
   return {
-    dados: { enviar_ao_usuario_exatamente: `${await textoDoRascunhoAtual(c, compra)}\n\n${COMO_AJUSTAR}` },
+    dados: { enviar_ao_usuario_exatamente: texto },
+    ...(opcoes.seguir ? {} : { responder: texto }),
     registroId: id,
   };
 }
@@ -145,7 +137,10 @@ const lancarCompra = ferramenta({
     };
     entrada.parcelas = ajustarParcelas([], totalDaEntrada(entrada), entrada.dataCompra, { quantas: a.parcelas, primeiroVencimento: a.primeiro_vencimento });
     await identificarDaConversa(c, entrada);
-    return resultadoDoRascunho(c, (await salvarCompra(c, entrada)).id);
+    const semData = !a.primeiro_vencimento && ((a.parcelas ?? 1) > 1 || a.forma_pagamento === "cartao_credito" || a.forma_pagamento === "boleto");
+    return resultadoDoRascunho(c, (await salvarCompra(c, entrada)).id, {
+      aviso: semData ? "Você não disse o vencimento, então usei a data da compra. Se for outro, diga, por exemplo, “a primeira dia 10”." : undefined,
+    });
   },
 });
 
@@ -180,6 +175,7 @@ const ajustarCompra = ferramenta({
       forma_pagamento: z.enum(FORMAS).optional(),
       parcelas: z.number().int().min(1).max(60).optional(),
       primeiro_vencimento: data.optional(),
+      vai_concluir: z.boolean().default(false).describe("true só se, na MESMA mensagem, o usuário também mandou concluir: depois desta, chame concluir_compra"),
     })
     .strict(),
   modulos: ACESSO.captura,
@@ -208,7 +204,7 @@ const ajustarCompra = ferramenta({
       const item = e.itens[m.item - 1];
       if (!item) throw new PedidoIncompleto(`A compra tem ${e.itens.length} itens; não existe o item ${m.item}.`);
       if (m.remover) remover.add(m.item - 1);
-      if (m.produto) item.produtoId = await produtoPeloNome(c, m.produto);
+      if (m.produto) item.produtoId = (await produtoPeloNome(c.empresaId, m.produto, { novo: true, seNovo: "Se for produto novo, use produto_novo com o nome completo." })).id;
       if (m.produto_novo) item.produtoId = (await prisma.$transaction((tx) => resolverProdutoComTx(tx, c.empresaId, m.produto_novo!))).id;
       if (m.por_embalagem !== undefined) item.fatorConversao = m.por_embalagem;
       if (m.quantidade !== undefined) item.quantidade = m.quantidade;
@@ -232,7 +228,7 @@ const ajustarCompra = ferramenta({
     e.parcelas = ajustarParcelas(compra.parcelas, totalDaEntrada(e), e.dataCompra, { quantas: a.parcelas, primeiroVencimento: a.primeiro_vencimento });
     if (a.fornecedor || a.novos_itens) await identificarDaConversa(c, e);
     await salvarCompra(c, e, compra.id);
-    return resultadoDoRascunho(c, compra.id);
+    return resultadoDoRascunho(c, compra.id, { seguir: a.vai_concluir });
   },
 });
 
@@ -253,6 +249,7 @@ const concluirCompra = ferramenta({
       ja_pago: z.boolean().default(false),
       pago_em: data.optional(),
       conta_bancaria: z.string().trim().min(1).max(100).optional().describe("Conta de onde saiu o dinheiro, se o usuário disser"),
+      cadastrar_novos: z.boolean().default(false).describe("true só se o usuário disser que os produtos sem escolha são todos novos"),
     })
     .strict(),
   modulos: ACESSO.captura,
@@ -261,12 +258,18 @@ const concluirCompra = ferramenta({
     const compra = await rascunhoDaConversa(c, a.compra);
     if (compra.valorTotal <= 0) throw new PedidoIncompleto("A compra está sem valor. Pergunte quanto custou.");
 
+    // Produto parecido já existe: não cadastra outro sem a pessoa dizer (era assim que nascia cadastro repetido).
+    if (!a.cadastrar_novos && (await itensParaEscolher(c, compra)).length > 0) {
+      const texto = `Antes de concluir, falta dizer qual é o produto.\n\n${await textoDoRascunhoAtual(c, compra)}`;
+      return { dados: { enviar_ao_usuario_exatamente: texto }, responder: texto, registroId: compra.id };
+    }
+
     const conta = a.conta_bancaria ? await contaBancariaPeloNome(c.empresaId, a.conta_bancaria) : null;
 
     const novos = compra.itens.filter((i) => !i.produtoId).map((i) => i.descricao);
     const pagoEm = a.ja_pago ? (a.pago_em ?? ctx.hoje) : undefined;
     const linhas = [
-      await textoDoRascunhoAtual(c, compra),
+      await textoDoRascunhoAtual(c, compra, { semEscolha: true }),
       "",
       ...(novos.length > 0 ? [`Vou cadastrar ${novos.length} produto(s) novo(s).`] : []),
       ...(pagoEm ? [`Já pago em ${pagoEm.split("-").reverse().join("/")}${conta ? `, pela conta ${conta.nome}` : ""}: as parcelas entram como pagas.`] : []),

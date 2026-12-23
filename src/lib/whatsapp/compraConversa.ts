@@ -1,6 +1,8 @@
+import { rotulosFormaPagamento } from "@/lib/categorias";
 import type { DadosNfe } from "@/lib/nfe/lerNfe";
 import { formatarNumeroCompra, totalDoItem, totaisDaCompra } from "@/lib/compras";
 import { parcelasSugeridas } from "@/lib/erp/orcamento";
+import { opcoesDeProduto } from "@/lib/estoque/buscaProduto";
 import type { CompraDetalhe, EntradaCompra, ItemCompra, ParcelaCompra } from "@/types";
 
 // Compra conversada pelo WhatsApp: regras puras (XML da nota → entrada da compra, parcelamento e o texto que a pessoa
@@ -72,12 +74,16 @@ const MAX_ITENS_NO_TEXTO = 30;
 export interface NomesDaCompra {
   produtos: ReadonlyMap<string, string>;
   locais: ReadonlyMap<string, string>;
+  /** Por descrição do item sem produto: os do catálogo que contêm o que foi dito. A pessoa escolhe ou cadastra um novo. */
+  opcoes?: ReadonlyMap<string, string[]>;
 }
 
 function linhaDoItem(item: ItemCompra, indice: number, geral: string, nomes: NomesDaCompra): string {
   const produto = item.produtoId ? (nomes.produtos.get(item.produtoId) ?? "produto") : null;
   const partes = [`${indice + 1}. ${curto(item.descricao)} — ${numeroBr(item.quantidade)} ${item.unidade ?? "un"} × ${real(item.valorUnitario)}`];
-  if (!produto) partes.push("   → _produto novo_ (será cadastrado)");
+  const opcoes = produto ? [] : (nomes.opcoes?.get(item.descricao) ?? []);
+  if (opcoes.length > 0) partes.push("   ❓ *Qual produto é?*", ...opcoesDeProduto(opcoes, { recuo: "   " }));
+  else if (!produto) partes.push("   → _produto novo_ (será cadastrado)");
   else if (produto.toLowerCase() !== item.descricao.toLowerCase()) partes.push(`   → ${curto(produto)}`);
   const fator = item.fatorConversao ?? 1;
   if (fator !== 1) partes.push(`   → 1 ${item.unidade ?? "un"} = ${numeroBr(fator)} no estoque (${numeroBr(item.quantidade * fator)})`);
@@ -106,10 +112,21 @@ export function textoDaCompra(c: CompraDetalhe, nomes: NomesDaCompra): string {
     "",
     ...(acrescimos > 0 ? [`Frete e despesas: ${real(acrescimos)}`] : []),
     `*Total: ${real(c.valorTotal)}*`,
-    `Pagamento: ${pagamento}${c.formaPagamento ? ` (${c.formaPagamento})` : ""}`,
+    `Pagamento: ${pagamento}${c.formaPagamento ? ` (${(rotulosFormaPagamento as Record<string, string>)[c.formaPagamento] ?? c.formaPagamento})` : ""}`,
   ].join("\n");
 }
 
 /** Como mexer no rascunho, em linguagem do dia a dia. */
+/** O que responder quando há item com mais de um produto possível. */
+export function comoEscolher(itens: readonly number[]): string {
+  const n = itens[0]!;
+  return itens.length === 1
+    ? "Responda só a letra do produto. Para cadastrar um novo, diga o nome completo (tipo, marca e tamanho)."
+    : `Responda o número do item e a letra (ex.: “${n}a, ${itens[1]}b”). Para cadastrar um novo, diga o nome completo. Se nenhum existir, escreva “cadastra todos como novos”.`;
+}
+
+/** O rascunho mais o que a pessoa pode fazer agora. Com produto a escolher, só isso: concluir vem depois. */
+export const comOrientacao = (texto: string, aviso?: string) => [texto, ...(aviso ? [aviso] : []), ...(texto.includes("❓") ? [] : [COMO_AJUSTAR])].join("\n\n");
+
 export const COMO_AJUSTAR =
   "Para mudar algo, é só dizer (por texto ou áudio): “o 2 é Cimento CP II”, “a caixa tem 12”, “tudo para a obra Barra”, “em 3x, a primeira dia 10”.\nEstando certo, escreva *CONCLUIR*.";

@@ -2,8 +2,9 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { dataLocal } from "@/lib/calendario/tempo";
 import { normalizarDocumento } from "@/lib/documento";
+import { buscarProdutos, rotuloDoProduto } from "@/lib/estoque/buscaProduto";
 import { lerNfe } from "@/lib/nfe/lerNfe";
-import { compraDaNfe, textoDaCompra } from "@/lib/whatsapp/compraConversa";
+import { comoEscolher, compraDaNfe, textoDaCompra } from "@/lib/whatsapp/compraConversa";
 import type { CompraDetalhe, EntradaCompra } from "@/types";
 import { obterCompra, salvarCompra, sugerirIdentificacao, type ContextoCompra } from "./comprasCore.server";
 import { garantirDeposito } from "./depositoCore.server";
@@ -34,9 +35,13 @@ export async function identificarDaConversa(ctx: ContextoCompra, entrada: Entrad
     fornecedorNome: entrada.fornecedorNome,
     itens: entrada.itens.map((i) => ({ descricao: i.descricao, codigoFornecedor: i.codigoFornecedor, codigoBarras: i.codigoBarras })),
   });
+  const catalogo = entrada.origem === "manual" ? await prisma.produto.findMany({ where: { empresaId: ctx.empresaId, ativo: true }, select: { id: true, nome: true, marca: true, referencia: true, sku: true }, take: 5000 }) : [];
   entrada.itens.forEach((item, i) => {
     const s = sugestoes[i];
+    // Contado de boca ("cimento"), o parecido não basta: há vários tipos, marcas e tamanhos. A pessoa escolhe na lista.
     if (item.produtoId || !s) return;
+    // Nem o que foi comprado da última vez: na próxima pode ser outro tipo.
+    if (entrada.origem === "manual" && s.motivo !== "nome" && (s.motivo === "parecido" || buscarProdutos(item.descricao, catalogo).achados.length > 1)) return;
     item.produtoId = s.produtoId;
     if (s.fatorConversao && s.fatorConversao !== 1) item.fatorConversao = s.fatorConversao;
   });
@@ -104,15 +109,26 @@ export function entradaDaCompra(c: CompraDetalhe): EntradaCompra {
   };
 }
 
+/** Itens sem produto que o catálogo talvez já tenha: número do item (como aparece na conversa) e os nomes possíveis. */
+export async function itensParaEscolher(ctx: ContextoCompra, compra: CompraDetalhe): Promise<{ item: number; descricao: string; opcoes: string[] }[]> {
+  const novos = compra.itens.flatMap((i, n) => (i.produtoId ? [] : [{ item: n + 1, descricao: i.descricao }]));
+  if (novos.length === 0) return [];
+  const catalogo = await prisma.produto.findMany({ where: { empresaId: ctx.empresaId, ativo: true }, select: { id: true, nome: true, marca: true, referencia: true, sku: true }, take: 5000 });
+  return novos.map((i) => ({ ...i, opcoes: buscarProdutos(i.descricao, catalogo).achados.map(rotuloDoProduto) })).filter((i) => i.opcoes.length > 0);
+}
+
 /** O texto do rascunho com os nomes dos produtos e dos destinos. */
-export async function textoDoRascunhoAtual(ctx: ContextoCompra, compra: CompraDetalhe): Promise<string> {
+export async function textoDoRascunhoAtual(ctx: ContextoCompra, compra: CompraDetalhe, opcoes: { semEscolha?: boolean } = {}): Promise<string> {
   const idsProduto = compra.itens.flatMap((i) => (i.produtoId ? [i.produtoId] : []));
-  const [produtos, locais] = await Promise.all([
+  const [produtos, locais, escolher] = await Promise.all([
     prisma.produto.findMany({ where: { empresaId: ctx.empresaId, id: { in: idsProduto } }, select: { id: true, nome: true } }),
     prisma.obra.findMany({ where: { empresaId: ctx.empresaId }, select: { id: true, nome: true, ehDeposito: true } }),
+    opcoes.semEscolha ? [] : itensParaEscolher(ctx, compra),
   ]);
-  return textoDaCompra(compra, {
+  const texto = textoDaCompra(compra, {
     produtos: new Map(produtos.map((p) => [p.id, p.nome])),
     locais: new Map(locais.map((o) => [o.id, o.ehDeposito ? "Depósito" : o.nome])),
+    opcoes: new Map(escolher.map((i) => [i.descricao, i.opcoes])),
   });
+  return escolher.length > 0 ? `${texto}\n\n${comoEscolher(escolher.map((i) => i.item))}` : texto;
 }

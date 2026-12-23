@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { buscarProdutos, rotuloDoProduto } from "@/lib/estoque/buscaProduto";
 import { prisma } from "@/lib/prisma";
 import { ACESSO, MODULOS_DE_GESTAO, temAlgumModulo } from "@/lib/auth/modulos";
 import { estaVencido } from "@/lib/erp/orcamento";
@@ -142,7 +143,7 @@ const consultarEstoque = ferramenta({
     "Saldo de produtos no estoque: total e por local (Depósito e cada projeto), unidade, custo médio, preço de venda e estoque mínimo. Use para: quanto tenho de cimento, onde está o material, o que está acabando (abaixo_do_minimo). Só consulta.",
   entrada: z
     .object({
-      busca: z.string().trim().min(2).max(80).optional().describe("Parte do nome ou SKU do produto"),
+      busca: z.string().trim().min(2).max(80).optional().describe("O que o usuário disse do produto: parte do nome, marca, tamanho ou SKU"),
       abaixo_do_minimo: z.boolean().default(false).describe("true: só os produtos abaixo do estoque mínimo"),
     })
     .strict()
@@ -153,18 +154,20 @@ const consultarEstoque = ferramenta({
     const produtos = await prisma.produto.findMany({
       where: {
         empresaId,
-        ...(a.busca ? { OR: [{ nome: { contains: a.busca, mode: "insensitive" } }, { sku: { contains: a.busca, mode: "insensitive" } }] } : {}),
+        // Desativado só aparece se ainda tiver saldo.
+        OR: [{ ativo: true }, { saldos: { some: { quantidade: { not: 0 } } } }],
         ...(a.abaixo_do_minimo ? { estoqueMinimo: { not: null } } : {}),
       },
-      select: { id: true, nome: true, unidade: true, custoMedio: true, precoVendaCentavos: true, estoqueMinimo: true, saldos: { where: { quantidade: { not: 0 } }, select: { quantidade: true, obra: { select: { nome: true, ehDeposito: true } } } } },
+      select: { id: true, nome: true, marca: true, referencia: true, sku: true, codigoBarras: true, codigosBarrasExtras: true, unidade: true, custoMedio: true, precoVendaCentavos: true, estoqueMinimo: true, saldos: { where: { quantidade: { not: 0 } }, select: { quantidade: true, obra: { select: { nome: true, ehDeposito: true } } } } },
       orderBy: { nome: "asc" },
-      take: 300,
+      take: 5000,
     });
-    const linhas = produtos
+    const busca = a.busca ? buscarProdutos(a.busca, produtos) : null;
+    const linhas = (busca ? busca.achados : produtos)
       .map((p) => {
         const total = p.saldos.reduce((s, x) => s + x.quantidade, 0);
         return {
-          produto: p.nome,
+          produto: rotuloDoProduto(p),
           unidade: p.unidade,
           saldoTotal: Math.round(total * 1000) / 1000,
           estoqueMinimo: p.estoqueMinimo,
@@ -176,7 +179,7 @@ const consultarEstoque = ferramenta({
       })
       .filter((l) => !a.abaixo_do_minimo || l.abaixoDoMinimo);
     const mostrados = linhas.slice(0, 15);
-    return { dados: { encontrados: linhas.length, mostrando: mostrados.length, produtos: mostrados } };
+    return { dados: { encontrados: linhas.length, mostrando: mostrados.length, produtos: mostrados, ...(busca?.tipo === "parcial" ? { aviso: "Nenhum tem tudo o que foi dito; estes são os parecidos." } : {}) } };
   },
 });
 

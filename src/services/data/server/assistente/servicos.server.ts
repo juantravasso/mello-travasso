@@ -7,6 +7,7 @@ import { totaisDoOrcamento } from "@/lib/erp/orcamento";
 import { normalizarBusca } from "@/lib/rede/texto";
 import type { NotaResumo } from "@/types/notaServico";
 import { atualizarNota, cancelarNota, emitirNota, opcoesDaNota } from "../notaServicoCore.server";
+import { nomeDoPdf, orcamentoEmPdf } from "@/lib/erp/orcamentoPdf";
 import { aprovarOrcamento, obterOrcamento, responderOrcamento, salvarOrcamento, type ContextoOrcamento } from "../orcamentosCore.server";
 import { clientePeloNome } from "./cadastros.server";
 import { data, ferramenta, PedidoIncompleto, real, type ContextoFerramenta, type Ferramenta } from "./ferramentas.server";
@@ -157,6 +158,22 @@ function dividir(totalCentavos: number, n: number, primeiro: string): { valor: n
     return { valor: deCentavos(i === n - 1 ? totalCentavos - base * (n - 1) : base), dataVencimento: alvo.toISOString().slice(0, 10) };
   });
 }
+
+const enviarOrcamentoPdf = ferramenta({
+  nome: "enviar_orcamento_pdf",
+  descricao: "Manda o PDF de um orçamento aqui nesta conversa, para quem pediu (não vai para o cliente; a pessoa encaminha). Não altera o orçamento. Sem número dito, use o orçamento de que estavam falando.",
+  entrada: z.object({ orcamento: numero }).strict(),
+  modulos: ["orcamentos"],
+  async executar(ctx, a) {
+    const c = contexto(ctx, false);
+    const o = await obterOrcamento(c, (await orcamentoPeloNumero(c.empresaId, a.orcamento)).id);
+    return {
+      arquivo: { nome: nomeDoPdf(o), mimetype: "application/pdf", base64: orcamentoEmPdf(o).toString("base64") },
+      dados: { enviar_ao_usuario_exatamente: `Aí está o PDF do orçamento nº ${o.numero} (${o.clienteNome}, ${real(o.total)}). É só encaminhar ao cliente.${o.status === "rascunho" ? ' Depois de enviar, me diga "enviei o orçamento" para eu marcar.' : ""}` },
+      registroId: o.id,
+    };
+  },
+});
 
 const aprovarOrcamentoFerramenta = ferramenta({
   nome: "aprovar_orcamento",
@@ -340,4 +357,4 @@ const cancelarNotaServico = ferramenta({
   },
 });
 
-export const FERRAMENTAS_DE_SERVICO: Ferramenta[] = [criarOrcamento, responderOrcamentoFerramenta, aprovarOrcamentoFerramenta, emitirNotaServico, consultarNotaServico, cancelarNotaServico] as unknown as Ferramenta[];
+export const FERRAMENTAS_DE_SERVICO: Ferramenta[] = [criarOrcamento, responderOrcamentoFerramenta, enviarOrcamentoPdf, aprovarOrcamentoFerramenta, emitirNotaServico, consultarNotaServico, cancelarNotaServico] as unknown as Ferramenta[];

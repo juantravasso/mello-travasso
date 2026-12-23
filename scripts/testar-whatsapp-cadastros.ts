@@ -14,13 +14,20 @@ const prisma = new PrismaClient();
 const marca = `wca-${randomBytes(3).toString("hex")}`;
 const iso = () => new Date().toISOString();
 const resultados: { nome: string; ok: boolean; erro?: string }[] = [];
-async function teste(nome: string, corpo: () => Promise<void>) {
+async function executar(nome: string, corpo: () => Promise<void>): Promise<void> {
   try {
     await corpo();
     resultados.push({ nome, ok: true });
   } catch (e) {
     resultados.push({ nome, ok: false, erro: e instanceof Error ? (e.stack ?? e.message) : String(e) });
   }
+}
+
+// Cada cenário usa a própria empresa: rodam até 6 ao mesmo tempo.
+const paralelos: (() => Promise<void>)[] = [];
+const teste = async (nome: string, corpo: () => Promise<void>) => void paralelos.push(() => executar(nome, corpo));
+async function rodarTodos(): Promise<void> {
+  await Promise.all(Array.from({ length: 6 }, async () => { for (let t = paralelos.shift(); t; t = paralelos.shift()) await t(); }));
 }
 
 let seq = 0;
@@ -158,12 +165,32 @@ async function main() {
     assert.match((await dizer(c.chatId, "cancela a nota", { nome: "cancelar_nota_servico", args: { justificativa: "emitida para o cliente errado" } })).falhas[0]!, /Não há nota autorizada/);
   });
 
+  await teste("8. PDF do orçamento: vai para a conversa de quem pediu; falha no envio não diz que mandou", async () => {
+    const c = await criarConta();
+    await confirmar(c.chatId, "cadastra Maria", "cadastrar_cliente", { documento: "529.982.247-25", nome: "Maria Souza" });
+    await confirmar(c.chatId, "orça pintura", "criar_orcamento", { cliente: "maria", titulo: "Pintura", itens: [{ descricao: "Mão de obra", valor_unitario: 3000 }], desconto: 200 });
+    const pedir = async (enviarArquivo?: (chat: string, a: { nome: string; mimetype: string; base64: string }) => Promise<void>) => {
+      const respostas: string[] = [];
+      const f = ia("enviar_orcamento_pdf", { orcamento: 1 });
+      await conversarComAssistente(msg(c.chatId, "me envie o pdf do orçamento"), { modelo: f.modelo, enviar: async (_c, t) => void respostas.push(t), enviarArquivo });
+      return { falhas: f.falhas, resposta: respostas.join("\n") };
+    };
+    const enviados: { chat: string; nome: string; mimetype: string; base64: string }[] = [];
+    const r = await pedir(async (chat, a) => void enviados.push({ chat, ...a }));
+    assert.deepEqual(r.falhas, []);
+    assert.match(r.resposta, /PDF do orçamento nº 1 \(Maria Souza, R\$\s?2\.800,00\)/);
+    assert.deepEqual([enviados.length, enviados[0]!.chat, enviados[0]!.nome, enviados[0]!.mimetype], [1, c.chatId, "Orcamento-1.pdf", "application/pdf"]);
+    assert.match(Buffer.from(enviados[0]!.base64, "base64").toString("latin1"), /^%PDF-1\.4[\s\S]*Maria Souza[\s\S]*2\.800,00[\s\S]*%%EOF/);
+    assert.match((await pedir(async () => Promise.reject(new Error("500")))).falhas[0]!, /não pôde ser enviado/);
+  });
+
   await teste("7. quem não tem o módulo não usa a ferramenta", async () => {
     const m = await criarConta({ papel: "membro", modulos: ["contas_pagar"] });
     for (const [nome, args] of [["cadastrar_cliente", { documento: "52998224725", nome: "X" }], ["criar_orcamento", { cliente: "x", titulo: "abc", itens: [{ descricao: "a", valor_unitario: 1 }] }], ["transferir_entre_contas", { origem: "a", destino: "b", valor: 1 }], ["emitir_nota_servico", {}]] as const) {
       assert.match((await dizer(m.chatId, "x", { nome, args })).falhas[0]!, /não disponível/, nome);
     }
   });
+  await rodarTodos();
 }
 
 async function limpar() {
@@ -205,6 +232,7 @@ main()
     await limpar().catch((err) => console.error("FALHA NA LIMPEZA — conferir registros com o marcador", marca, String(err).slice(0, 300)));
     const sobraram = await prisma.empresa.count({ where: { razaoSocial: { startsWith: marca } } }).catch(() => -1);
     await prisma.$disconnect();
+    resultados.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR", { numeric: true }));
     for (const r of resultados) console.log(`${r.ok ? "ok    " : "FALHOU"} ${r.nome}${r.erro ? `\n         ${r.erro}` : ""}`);
     const falhas = resultados.filter((r) => !r.ok).length;
     console.log(`\n${resultados.length - falhas}/${resultados.length} cenários passaram. Empresas que sobraram: ${sobraram}.`);

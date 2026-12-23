@@ -10,7 +10,7 @@ import type { NovoClienteInput, NovoFornecedorInput, NovoProdutoInput } from "@/
 import { salvarContaBancariaDaEmpresa, lancarMovimentoBancarioDaEmpresa } from "../bancosCore.server";
 import { atualizarClienteDaEmpresa } from "../clientesCore.server";
 import { paraFornecedor, salvarFornecedorDaEmpresa } from "../fornecedoresCore.server";
-import { atualizarProdutoDaEmpresa, criarProdutoDaEmpresa } from "../produtosCore.server";
+import { atualizarProdutoDaEmpresa, criarProdutoDaEmpresa, unificarProdutosDaEmpresa } from "../produtosCore.server";
 import { obterOrcamento, salvarOrcamento, type ContextoOrcamento } from "../orcamentosCore.server";
 import { planoDaEmpresa } from "../planoContas.server";
 import { paraProduto } from "../estoqueCore.server";
@@ -344,6 +344,37 @@ const alterarProduto = ferramenta({
   },
 });
 
+const unificarProdutos = ferramenta({
+  nome: "unificar_produtos",
+  descricao: "PROPÕE juntar dois cadastros do mesmo produto ('unifica esse cadastro', 'é o mesmo produto', 'está repetido'): saldo, histórico e compras do repetido passam para o certo, e o repetido é desativado. Use os nomes exatos vistos no estoque. O usuário confirma com SIM.",
+  entrada: z.object({ manter: z.string().trim().min(2).max(160).describe("Produto que fica (o de nome mais completo, se o usuário não disser)"), repetido: z.string().trim().min(2).max(160).describe("Produto que deixa de existir") }).strict(),
+  modulos: ACESSO.estoque,
+  async executar(ctx, a) {
+    semSomenteLeitura(ctx);
+    const [certo, repetido] = [await produtoPeloNome(ctx.contas.empresaId, a.manter), await produtoPeloNome(ctx.contas.empresaId, a.repetido)];
+    if (certo.id === repetido.id) throw new PedidoIncompleto(`"${a.manter}" e "${a.repetido}" são o mesmo cadastro. Pergunte quais são os dois.`);
+    const saldos = await prisma.saldoEstoque.groupBy({ by: ["produtoId"], where: { empresaId: ctx.contas.empresaId, produtoId: { in: [certo.id, repetido.id] } }, _sum: { quantidade: true } });
+    const saldo = (id: string) => saldos.find((s) => s.produtoId === id)?._sum.quantidade ?? 0;
+    const n = (v: number) => `${v.toLocaleString("pt-BR", { maximumFractionDigits: 3 })} ${certo.unidade ?? repetido.unidade ?? "un"}`;
+    const resumo = [
+      "Unificar dois cadastros do estoque:",
+      `• Fica: *${certo.nome}* (${n(saldo(certo.id))})`,
+      `• Sai: *${repetido.nome}* (${n(saldo(repetido.id))})`,
+      `• Saldo depois: ${n(saldo(certo.id) + saldo(repetido.id))}`,
+      "O histórico e as compras do que sai passam para o que fica. Não dá para separar de novo depois.",
+      "",
+      CONFIRMA,
+    ];
+    return { proposta: { resumo: resumo.join("\n"), dados: { certoId: certo.id, repetidoId: repetido.id } } };
+  },
+  async efetivar(ctx, bruto) {
+    const d = z.object({ certoId: z.string().uuid(), repetidoId: z.string().uuid() }).strict().parse(bruto);
+    semSomenteLeitura(ctx);
+    const r = await unificarProdutosDaEmpresa(ctx.contas.empresaId, d.certoId, d.repetidoId);
+    return { texto: `Pronto! Agora é um produto só: *${r.nome}*, com ${r.saldo.toLocaleString("pt-BR", { maximumFractionDigits: 3 })} em estoque.`, registroId: d.certoId };
+  },
+});
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Funcionário (a ficha; o acesso ao sistema continua no site, com a senha do dono)
 
@@ -482,6 +513,7 @@ export const FERRAMENTAS_DE_EDICAO: Ferramenta[] = [
   alterarFornecedor,
   cadastrarProduto,
   alterarProduto,
+  unificarProdutos,
   cadastrarFuncionario,
   alterarFuncionario,
   alterarOrcamento,

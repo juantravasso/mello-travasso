@@ -55,6 +55,12 @@ export function chatRespondidoPeloAtendente(corpo: unknown): string | null {
   return chatId && ehChatIndividual(chatId) ? chatId : null;
 }
 
+/** O texto dessa mensagem do atendente ("" quando não é texto). */
+export function textoDoAtendente(corpo: unknown): string {
+  const m = (corpo as { message?: { text?: unknown } } | null)?.message;
+  return typeof m?.text === "string" ? m.text : "";
+}
+
 /**
  * A documentação da uazapi só mostra o exemplo de texto ("Conversation"); o tipo de foto é inferido pelo nome
  * ("ImageMessage", "image"...). Conferir no primeiro teste real.

@@ -33,6 +33,27 @@ export function pedeAssistente(texto: string): boolean {
   return /^(assistente|voltar( (ao|para o|pro))? assistente|robo)$/.test(t);
 }
 
+/** O atendente encerra pelo próprio aparelho do Elo, escrevendo isto na conversa do cliente. */
+export function encerraPeloAparelho(texto: string): boolean {
+  return /^#\s?encerrar( atendimento)?$/.test(semAcento(texto));
+}
+
+/** Código curto de um atendimento, para o administrador digitar no celular. */
+export const codigoDoAtendimento = (usuarioId: string) => usuarioId.replace(/-/g, "").slice(0, 5).toLowerCase();
+
+export interface ComandoDaEquipe {
+  tipo: "listar" | "encerrar";
+  codigo?: string;
+}
+
+/** "atendimentos", "encerrar", "encerrar atendimento", "encerrar 1a2b3". "Encerrar projeto" e o resto são conversa normal (null). */
+export function lerComandoDaEquipe(texto: string): ComandoDaEquipe | null {
+  const t = semAcento(texto).replace(/[!?.*#]+/g, "").replace(/\s+/g, " ").trim();
+  if (/^atendimentos( abertos)?$/.test(t)) return { tipo: "listar" };
+  const m = /^encerrar(?: atendimento)?(?: ([0-9a-f]{5}))?$/.exec(t);
+  return m ? { tipo: "encerrar", ...(m[1] ? { codigo: m[1] } : {}) } : null;
+}
+
 /** Quanto tempo uma operação proposta espera o SIM. Depois disso, é preciso pedir de novo. */
 export const CONFIRMACAO_POR_MS = 15 * 60 * 1000;
 
@@ -92,7 +113,9 @@ export function agoraNoFuso(agora: Date, fuso: string): { hoje: string; extenso:
 }
 
 export const TEXTOS_ASSISTENTE = {
-  atendente: "Certo! Vou chamar um atendente da equipe Elo para continuar por aqui. Enquanto isso eu fico em silêncio. Para voltar a falar comigo antes, é só mandar ASSISTENTE.",
+  atendente: "Certo! Já avisei a equipe Elo, e um atendente continua por aqui. Enquanto isso eu fico em silêncio. Para voltar a falar comigo antes, é só mandar ASSISTENTE.",
+  atendenteSemAviso: "Certo! Seu pedido ficou registrado, e um atendente da equipe Elo continua por aqui assim que puder. Enquanto isso eu fico em silêncio. Para voltar a falar comigo antes, é só mandar ASSISTENTE.",
+  atendimentoEncerrado: "O atendimento com a equipe foi encerrado. O assistente voltou: pode pedir o que precisar. Para falar com uma pessoa de novo, escreva *falar com atendente*.",
   voltei: "Voltei! Pode perguntar sobre suas contas, pagamentos e recebimentos.",
   limite: "Recebi muitas mensagens em pouco tempo. Espere alguns minutos e tente de novo.",
   limiteEmpresa: "O assistente atingiu o limite de mensagens de hoje da sua empresa. Amanhã ele volta; até lá, use o app.",

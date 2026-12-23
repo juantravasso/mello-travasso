@@ -10,7 +10,7 @@ import { calcularBaixa } from "@/lib/erp/baixa";
 import { escalarRateios, ratearConta } from "@/lib/estoque/rateio";
 import type { ContaFinanceira, TipoConta } from "@/types";
 import * as contas from "../contasCore.server";
-import { citar, contaBancariaPeloNome, contaPelaRef, data, ferramenta, PedidoIncompleto, real, type ContextoFerramenta, type Ferramenta } from "./ferramentas.server";
+import { avisoDeEncerrado, citar, contaBancariaPeloNome, contaPelaRef, data, ferramenta, PedidoIncompleto, real, type ContextoFerramenta, type Ferramenta } from "./ferramentas.server";
 import { paraCentavos } from "@/lib/centavos";
 
 // Ferramentas de ESCRITA do assistente. Nenhuma grava ao ser chamada pela IA: `executar` valida tudo (acesso, projeto,
@@ -59,7 +59,7 @@ async function resolverProjeto(ctx: ContextoFerramenta, nome: string | undefined
     const parecidos = achados.length > 0 ? achados : obras.filter((o) => semAcento(o.nome).includes(n) || n.includes(semAcento(o.nome)));
     if (parecidos.length === 1) return { id: parecidos[0].id, nome: parecidos[0].nome };
     if (parecidos.length > 1) throw new PedidoIncompleto(`Mais de um projeto combina com "${nome}". Pergunte qual: ${opcoes(parecidos)}.`);
-    throw new PedidoIncompleto(`Nenhum projeto ativo chamado "${nome}". Pergunte qual destes: ${opcoes(obras)}.`);
+    throw new PedidoIncompleto(`${(await avisoDeEncerrado(ctx.contas.empresaId, nome)) || `Nenhum projeto ativo chamado "${nome}". `}Pergunte qual destes: ${opcoes(obras)}.`);
   }
   if (tipo === "pagar") return null;
   if (projetos.length === 1 && (tipo === "receber" || obras.length === 1)) return { id: projetos[0].id, nome: projetos[0].nome };
@@ -132,6 +132,16 @@ const dadosLancamento = z
   })
   .strict();
 
+/** Despesas fixas da empresa: nunca pertencem a um projeto, então não se pergunta. O resto (gasolina, material, frete, ferramenta...) pode ser de um projeto. */
+const DESPESAS_FIXAS = new Set(["aluguel", "pro_labore", "energia_agua", "telefone_internet", "contador", "sistemas", "marketing", "impostos", "tarifas_bancarias", "juros_multas", "emprestimos", "distribuicao_lucros"]);
+
+/** Antes de propor uma despesa sem projeto: se a empresa tem projeto ativo, a pessoa diz qual ou que é despesa geral. */
+async function perguntarProjeto(ctx: ContextoFerramenta): Promise<void> {
+  const obras = await prisma.obra.findMany({ where: { empresaId: ctx.contas.empresaId, ehDeposito: false, status: { in: ["em_andamento", "pausada"] } }, select: { nome: true }, orderBy: { atualizadoEm: "desc" }, take: 8 });
+  if (obras.length === 0) return;
+  throw new PedidoIncompleto(`Pergunte ao usuário se essa despesa é de algum projeto ou despesa geral da empresa. Projetos: ${obras.map((o) => o.nome).join("; ")}. Se ele disser que é geral, chame lancar_conta de novo com despesa_geral true; se disser um projeto, passe em projeto.`);
+}
+
 const lancarConta = ferramenta({
   nome: "lancar_conta",
   descricao:
@@ -149,6 +159,7 @@ const lancarConta = ferramenta({
       ja_pago: z.boolean().default(false).describe("true se o usuário disse que já pagou/recebeu"),
       pago_em: data.optional().describe("aaaa-mm-dd do pagamento/recebimento; padrão hoje"),
       projeto: z.string().trim().min(1).max(120).optional().describe("Nome do projeto/obra dito pelo usuário"),
+      despesa_geral: z.boolean().default(false).describe("true SÓ quando o usuário disser que a despesa não é de nenhum projeto (geral, da empresa), em resposta à pergunta do sistema"),
       categoria: z.enum(CATEGORIAS).optional().describe(`A pagar: ${categoriasPagar.join(", ")}. A receber: ${categoriasReceber.join(", ")}.`),
       forma_pagamento: z.enum(FORMAS).optional(),
       codigo_boleto: z.string().trim().min(44).max(80).optional().describe("Linha digitável ou código de barras do boleto, como o usuário mandou"),
@@ -157,8 +168,10 @@ const lancarConta = ferramenta({
     })
     .strict(),
   modulos: ESCREVER_CONTAS,
-  async executar(ctx, a) {
-    exigirEscrita(ctx, a.tipo);
+  async executar(ctx, pedido) {
+    exigirEscrita(ctx, pedido.tipo);
+    // Sem categoria o lançamento ficaria fora das linhas do DRE: usa a geral, que aparece no resumo para a pessoa corrigir.
+    const a = { ...pedido, categoria: pedido.categoria ?? (pedido.tipo === "pagar" ? "outros_custos_despesas" : "obras") };
     let valor = a.valor;
     let vencimentoDoBoleto: string | undefined;
     let linhaBoleto: string | undefined;
@@ -192,6 +205,7 @@ const lancarConta = ferramenta({
     if (a.divisao && a.tipo !== "pagar") throw new PedidoIncompleto("Só despesas podem ser divididas entre projetos.");
     if (a.parcelas && linhaBoleto) throw new PedidoIncompleto("Um boleto é uma parcela só. Pergunte se quer lançar este boleto sozinho.");
     const divisao = a.divisao ? await resolverDivisao(ctx, a.divisao, valor) : null;
+    if (!divisao && a.tipo === "pagar" && !a.projeto && !a.despesa_geral && !(a.categoria && DESPESAS_FIXAS.has(a.categoria))) await perguntarProjeto(ctx);
     const projeto = divisao ? null : await resolverProjeto(ctx, a.projeto, a.tipo);
     const parcelas = a.parcelas ? parcelasSugeridas(valor, a.parcelas, vencimento) : null;
 

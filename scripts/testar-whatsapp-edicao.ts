@@ -14,13 +14,20 @@ const prisma = new PrismaClient();
 const marca = `wed-${randomBytes(3).toString("hex")}`;
 const iso = () => new Date().toISOString();
 const resultados: { nome: string; ok: boolean; erro?: string }[] = [];
-async function teste(nome: string, corpo: () => Promise<void>) {
+async function executar(nome: string, corpo: () => Promise<void>): Promise<void> {
   try {
     await corpo();
     resultados.push({ nome, ok: true });
   } catch (e) {
     resultados.push({ nome, ok: false, erro: e instanceof Error ? (e.stack ?? e.message) : String(e) });
   }
+}
+
+// Cada cenário usa a própria empresa: rodam até 6 ao mesmo tempo.
+const paralelos: (() => Promise<void>)[] = [];
+const teste = async (nome: string, corpo: () => Promise<void>) => void paralelos.push(() => executar(nome, corpo));
+async function rodarTodos(): Promise<void> {
+  await Promise.all(Array.from({ length: 6 }, async () => { for (let t = paralelos.shift(); t; t = paralelos.shift()) await t(); }));
 }
 
 let seq = 0;
@@ -177,6 +184,32 @@ async function main() {
       assert.match(r.falhas[0] ?? "", /não|acesso|permiss/i, nome);
     }
   });
+
+  await teste("unificar produtos: soma saldos, leva histórico e memória, desativa o repetido; unidade diferente e balanço aberto barram", async () => {
+    const c = await criarConta();
+    const eid = c.empresaId;
+    const t = { criadoEm: iso(), atualizadoEm: iso() };
+    const dep = await prisma.obra.create({ data: { empresaId: eid, nome: "Depósito", cliente: "", ehDeposito: true, status: "em_andamento", dataInicio: "2026-01-01", ...t } });
+    const certo = await prisma.produto.create({ data: { empresaId: eid, nome: "Cimento CP-II 50kg", unidade: "saco", custoMedio: 40, ...t } });
+    const rep = await prisma.produto.create({ data: { empresaId: eid, nome: "Saco de cimento", custoMedio: 45, codigoBarras: "7891000100103", ...t } });
+    await prisma.saldoEstoque.createMany({ data: [{ empresaId: eid, produtoId: certo.id, obraId: dep.id, quantidade: 30, atualizadoEm: iso() }, { empresaId: eid, produtoId: rep.id, obraId: dep.id, quantidade: 20, atualizadoEm: iso() }] });
+    await prisma.vinculoProduto.create({ data: { empresaId: eid, fornecedorChave: "puma", chave: "d:saco de cimento", produtoId: rep.id, atualizadoEm: iso() } });
+    const args = { manter: "Cimento CP-II 50kg", repetido: "Saco de cimento" };
+    await prisma.balanco.create({ data: { empresaId: eid, numero: 1, depositoId: dep.id, itens: [{ produtoId: rep.id, sistema: 20, contado: 20 }], criadoPorNome: "R", atualizadoPorNome: "R", ...t } });
+    assert.match((await confirmar(c.chatId, "unifica", "unificar_produtos", args)).resposta, /balanço nº 1/);
+    await prisma.balanco.updateMany({ where: { empresaId: eid }, data: { status: "cancelado" } });
+    const r = await confirmar(c.chatId, "unifica", "unificar_produtos", args);
+    assert.match(r.resumo, /Saldo depois: 50 saco/);
+    assert.match(r.resposta, /com 50 em estoque/);
+    const [a, b] = [await prisma.produto.findUniqueOrThrow({ where: { id: certo.id }, include: { saldos: true } }), await prisma.produto.findUniqueOrThrow({ where: { id: rep.id }, include: { saldos: true } })];
+    assert.deepEqual([a.saldos[0]!.quantidade, a.custoMedio, a.codigoBarras], [50, 42, "7891000100103"]);
+    assert.deepEqual([b.ativo, b.saldos[0]!.quantidade, b.codigoBarras], [false, 0, null]);
+    assert.equal((await prisma.vinculoProduto.findFirstOrThrow({ where: { empresaId: eid } })).produtoId, certo.id);
+    await prisma.produto.create({ data: { empresaId: eid, nome: "Cimento a granel", unidade: "kg", ...t } });
+    assert.match((await confirmar(c.chatId, "unifica", "unificar_produtos", { manter: "Cimento CP-II 50kg", repetido: "Cimento a granel" })).resposta, /unidades são diferentes/);
+    await prisma.balanco.deleteMany({ where: { empresaId: eid } });
+  });
+  await rodarTodos();
 }
 
 async function limpar() {
@@ -220,6 +253,7 @@ main()
     await limpar().catch((err) => console.error("FALHA NA LIMPEZA — conferir registros com o marcador", marca, String(err).slice(0, 300)));
     const sobraram = await prisma.empresa.count({ where: { razaoSocial: { startsWith: "wed-" } } }).catch(() => -1);
     await prisma.$disconnect();
+    resultados.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR", { numeric: true }));
     for (const r of resultados) console.log(`${r.ok ? "ok    " : "FALHOU"} ${r.nome}${r.erro ? `\n         ${r.erro}` : ""}`);
     const falhas = resultados.filter((r) => !r.ok).length;
     console.log(`\n${resultados.length - falhas}/${resultados.length} cenários passaram. Empresas que sobraram: ${sobraram}.`);

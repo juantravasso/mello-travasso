@@ -402,7 +402,7 @@ export async function sugerirIdentificacao(ctx: ContextoCompra, entrada: unknown
   if (!parsed.success) throw new ErroDeNegocio("Dados inválidos.");
   const d = parsed.data;
   const [produtos, vinculosBanco] = await Promise.all([
-    prisma.produto.findMany({ where: { empresaId: ctx.empresaId }, select: { id: true, nome: true, codigoBarras: true, codigosBarrasExtras: true } }),
+    prisma.produto.findMany({ where: { empresaId: ctx.empresaId, ativo: true }, select: { id: true, nome: true, codigoBarras: true, codigosBarrasExtras: true } }),
     prisma.vinculoProduto.findMany({
       where: { empresaId: ctx.empresaId, fornecedorChave: chaveFornecedor(d.fornecedorId, d.fornecedorNome) },
       select: { chave: true, produtoId: true, fatorConversao: true },

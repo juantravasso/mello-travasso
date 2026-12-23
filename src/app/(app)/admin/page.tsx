@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { exigirAdmin } from "@/lib/auth/dal";
+import { listarAtendimentosAdmin } from "@/services/data/server/atendimentoAdminActions";
 import { obterResumoAdmin } from "@/services/data/server/conteudoAdminActions";
 import { contarSolicitacoesPendentes } from "@/services/data/server/verificacaoAdminActions";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -48,7 +49,7 @@ export default async function AdminPage() {
   // Conferido em cada página, e não só no layout: o layout não controla se
   // as páginas filhas renderizam (ver authentication.md do Next).
   await exigirAdmin();
-  const [resumo, pendentes] = await Promise.all([obterResumoAdmin(), contarSolicitacoesPendentes()]);
+  const [resumo, pendentes, atendimentos] = await Promise.all([obterResumoAdmin(), contarSolicitacoesPendentes(), listarAtendimentosAdmin()]);
   const { empresas, assinaturas } = resumo;
 
   return (
@@ -77,6 +78,7 @@ export default async function AdminPage() {
       </Secao>
 
       <Secao titulo="Pessoas e empresas">
+        <Atalho href="/admin/atendimentos" titulo="Atendimentos no WhatsApp" aviso={pendente(atendimentos.length, "aberto", "abertos")} texto="Quem pediu para falar com uma pessoa. Encerre para o assistente voltar a responder." />
         <Atalho href="/admin/empresas" titulo="Empresas" texto="Plano, bloqueio e desbloqueio de cada empresa." />
         <Atalho href="/admin/usuarios" titulo="Usuários" texto="Bloqueie um usuário ou encerre as sessões abertas dele." />
       </Secao>

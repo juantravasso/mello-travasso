@@ -12,6 +12,7 @@ import {
   lerMemoria,
   MAX_TEXTO_RECEBIDO,
   MEMORIA_POR_MS,
+  lerComandoDaEquipe,
   pedeAssistente,
   pedeAtendente,
   CONFIRMACAO_POR_MS,
@@ -22,8 +23,11 @@ import {
   TEXTOS_ASSISTENTE,
   type MensagemDaConversa,
 } from "@/lib/whatsapp/assistente";
+import type { MensagemEmail } from "@/lib/email/enviar.server";
+import type { ArquivoParaEnviar } from "@/lib/whatsapp/cliente.server";
 import type { MensagemRecebida } from "@/lib/whatsapp/vinculo";
 import type { ModeloAssistente } from "@/services/ai/assistente.server";
+import { avisarEquipe, responderComandoDaEquipe } from "../atendimentoCore.server";
 import { registrarEvento } from "../eventosCore.server";
 import { ErroDeNegocio } from "../resultado.server";
 import { autorizarChat } from "../whatsappAutor.server";
@@ -39,6 +43,9 @@ import { ferramentasDaPessoa } from "./registro.server";
 export interface DependenciasAssistente {
   modelo: ModeloAssistente | null;
   enviar: (chatId: string, texto: string) => Promise<void>;
+  enviarArquivo?: (chatId: string, arquivo: ArquivoParaEnviar) => Promise<void>;
+  /** Avisa a equipe também por e-mail quando alguém pede um atendente. */
+  enviarEmail?: (m: MensagemEmail) => Promise<boolean>;
   agora?: () => Date;
 }
 
@@ -47,6 +54,7 @@ export type DesfechoAssistente =
   | "nao_vinculado"
   | "humano"
   | "atendente"
+  | "equipe"
   | "voltei"
   | "repetida"
   | "limite"
@@ -82,6 +90,14 @@ export async function conversarComAssistente(mensagem: MensagemRecebida, deps: D
   const empresaIdDoVinculo = vinculo.usuario.empresaId;
   const conversa = await prisma.conversaWhatsapp.findUnique({ where: { usuarioId } });
 
+  // Antes do silêncio do atendimento: o administrador encerra mesmo que a conversa dele também esteja com uma pessoa.
+  const comando = lerComandoDaEquipe(texto);
+  const respostaDaEquipe = comando && (await responderComandoDaEquipe(usuarioId, comando, deps.enviar, agora));
+  if (respostaDaEquipe) {
+    await responder(respostaDaEquipe);
+    return "equipe";
+  }
+
   if (emAtendimentoHumano(conversa?.humanoAte, agora)) {
     if (!pedeAssistente(texto)) return "humano";
     await prisma.conversaWhatsapp.update({ where: { usuarioId }, data: { humanoAte: null, atualizadoEm: agora.toISOString() } });
@@ -90,7 +106,8 @@ export async function conversarComAssistente(mensagem: MensagemRecebida, deps: D
   }
   if (pedeAtendente(texto)) {
     await marcarAtendimentoHumano(usuarioId, empresaIdDoVinculo, agora);
-    await responder(TEXTOS_ASSISTENTE.atendente);
+    const avisados = await avisarEquipe(usuarioId, deps, agora).catch(() => 0);
+    await responder(avisados > 0 ? TEXTOS_ASSISTENTE.atendente : TEXTOS_ASSISTENTE.atendenteSemAviso);
     return "atendente";
   }
 
@@ -187,7 +204,7 @@ export async function conversarComAssistente(mensagem: MensagemRecebida, deps: D
 
   const auditoria = { empresaId: autor.empresaId, usuarioId: autor.usuarioId, mensagemId: mensagem.mensagemId, resumoPedido: texto.slice(0, 200) };
   try {
-    const { resposta, citadas } = await rodarConversa(deps.modelo, ferramentas, ctx, memoria, texto, agoraNoFuso(agora, autor.fusoHorario).extenso, auditoria, descartada);
+    const { resposta, citadas } = await rodarConversa(deps.modelo, ferramentas, ctx, memoria, texto, agoraNoFuso(agora, autor.fusoHorario).extenso, auditoria, descartada, deps.enviarArquivo && ((a) => deps.enviarArquivo!(mensagem.chatId, a)));
     await responder(resposta);
     await lembrar(resposta, citadas);
     return "respondida";
@@ -214,6 +231,7 @@ async function rodarConversa(
   agoraExtenso: string,
   auditoria: Auditoria,
   propostaDescartada: string | null,
+  mandarArquivo?: (a: ArquivoParaEnviar) => Promise<void>,
 ): Promise<{ resposta: string; citadas: ContaCitada[] }> {
   const tools = ferramentas.map(definicaoParaIA);
   const messages: Anthropic.Beta.BetaMessageParam[] = paraMensagensDaIA(memoria);
@@ -247,11 +265,13 @@ async function rodarConversa(
     }
     // Uma de cada vez: no máximo UMA operação de escrita é proposta por mensagem.
     const estado = { proposta: null as Proposta | null };
-    const resultados = [];
-    for (const p of pedidos) resultados.push(await executarFerramenta(ferramentas, ctx, p, auditoria, estado));
+    const resultados: Awaited<ReturnType<typeof executarFerramenta>>[] = [];
+    for (const p of pedidos) resultados.push(await executarFerramenta(ferramentas, ctx, p, auditoria, estado, mandarArquivo));
     for (const r2 of resultados) for (const c of r2.citadas) citadas.set(c.ref, c);
     // Operação proposta: a resposta é o resumo montado pelo SISTEMA (não o texto da IA), pedindo SIM ou NÃO.
     if (estado.proposta) return { resposta: estado.proposta.resumo, citadas: [...citadas.values()] };
+    // Texto pronto do sistema e nenhum outro pedido junto: vai direto.
+    if (resultados.length === 1 && resultados[0]!.responder) return { resposta: resultados[0]!.responder, citadas: [...citadas.values()] };
     // Todos os resultados numa mensagem só (assim a IA continua pedindo ferramentas em paralelo).
     messages.push({ role: "user", content: resultados.map((x) => x.bloco) });
   }
@@ -264,7 +284,8 @@ async function executarFerramenta(
   pedido: Anthropic.Beta.BetaToolUseBlock,
   auditoria: Auditoria,
   estado: { proposta: Proposta | null },
-): Promise<{ bloco: Anthropic.Beta.BetaToolResultBlockParam; citadas: ContaCitada[] }> {
+  mandarArquivo?: (a: ArquivoParaEnviar) => Promise<void>,
+): Promise<{ bloco: Anthropic.Beta.BetaToolResultBlockParam; citadas: ContaCitada[]; responder?: string }> {
   const erro = (mensagem: string) => ({ bloco: { type: "tool_result" as const, tool_use_id: pedido.id, is_error: true, content: mensagem }, citadas: [] });
   const ferramenta = ferramentas.find((f) => f.nome === pedido.name);
   const argumentos = (pedido.input ?? {}) as Prisma.InputJsonValue;
@@ -290,8 +311,18 @@ async function executarFerramenta(
       estado.proposta = r.proposta;
       return { bloco: { type: "tool_result", tool_use_id: pedido.id, content: "Proposta enviada ao usuário; aguardando SIM." }, citadas: r.citadas ?? [] };
     }
+    if (r.arquivo) {
+      try {
+        if (!mandarArquivo) throw new Error("sem envio de arquivo");
+        await mandarArquivo(r.arquivo);
+      } catch (e) {
+        console.error("[whatsapp/assistente] arquivo não enviado:", e instanceof Error ? e.message : "erro");
+        await auditar(auditoria, ferramenta.nome, argumentos, "erro", "arquivo não enviado", r.registroId);
+        return erro("O arquivo não pôde ser enviado agora. Diga isso ao usuário e que ele pode tentar de novo em instantes.");
+      }
+    }
     await auditar(auditoria, ferramenta.nome, argumentos, "executada", undefined, r.registroId);
-    return { bloco: { type: "tool_result", tool_use_id: pedido.id, content: JSON.stringify(r.dados) }, citadas: r.citadas ?? [] };
+    return { bloco: { type: "tool_result", tool_use_id: pedido.id, content: JSON.stringify(r.dados) }, citadas: r.citadas ?? [], responder: r.responder };
   } catch (e) {
     if (e instanceof PedidoIncompleto || e instanceof ErroDeNegocio) {
       await auditar(auditoria, ferramenta.nome, argumentos, "incompleta", e.message.slice(0, 300));

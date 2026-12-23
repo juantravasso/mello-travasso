@@ -1,5 +1,8 @@
-import { chatRespondidoPeloAtendente, lerMensagemUazapi, segredoConfere, tokenDoWebhookUazapi } from "@/lib/whatsapp/uazapi";
+import { encerraPeloAparelho } from "@/lib/whatsapp/assistente";
+import { enviarTexto } from "@/lib/whatsapp/cliente.server";
+import { chatRespondidoPeloAtendente, lerMensagemUazapi, segredoConfere, textoDoAtendente, tokenDoWebhookUazapi } from "@/lib/whatsapp/uazapi";
 import { atendenteRespondeu } from "@/services/data/server/assistente/assistenteCore.server";
+import { encerrarPeloAparelho } from "@/services/data/server/atendimentoCore.server";
 import { responderMensagemRecebida } from "@/services/data/server/whatsappWebhook.server";
 
 // Recebe as mensagens do WhatsApp pela uazapi. A uazapi não assina o webhook, então a rota exige DUAS provas:
@@ -43,10 +46,10 @@ export async function POST(request: Request, contexto: { params: Promise<{ segre
     return Response.json({ ok: false, erro: "Não autorizado." }, { status: 401, headers: SEM_CACHE });
   }
 
-  // Atendente respondeu pelo aparelho: o assistente fica quieto nesta conversa por 2 h.
+  // Atendente respondeu pelo aparelho: o assistente fica quieto nesta conversa por 2 h. Se escreveu #encerrar, volta já.
   const atendido = chatRespondidoPeloAtendente(corpo);
   if (atendido) {
-    await atendenteRespondeu(atendido).catch(() => console.error("[webhooks/uazapi] atendimento humano não registrado"));
+    await (encerraPeloAparelho(textoDoAtendente(corpo)) ? encerrarPeloAparelho(atendido, enviarTexto) : atendenteRespondeu(atendido)).catch(() => console.error("[webhooks/uazapi] atendimento humano não registrado"));
     return Response.json({ ok: true }, { headers: SEM_CACHE });
   }
 

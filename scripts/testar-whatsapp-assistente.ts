@@ -8,6 +8,7 @@ import { anonimizarAuditoriaAntiga, atendenteRespondeu, conversarComAssistente, 
 import { baixarConta, criarConta as criarContaFinanceira, type ContextoContas } from "../src/services/data/server/contasCore.server";
 import { processarResumosDiarios } from "../src/services/data/server/resumoDiario.server";
 import { lerBoleto, modulo11Bancario, type BoletoLido } from "../src/lib/boleto";
+import { encerrarPeloAparelho } from "../src/services/data/server/atendimentoCore.server";
 import { gerarCodigoDeVinculo, tratarMensagemRecebida } from "../src/services/data/server/whatsappCore.server";
 import { processarAudioRecebido } from "../src/services/data/server/assistente/audio.server";
 import * as calendario from "../src/services/data/server/calendarioCore.server";
@@ -26,13 +27,23 @@ const iso = (d: Date = new Date()) => d.toISOString();
 const hoje = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
 
 const resultados: { nome: string; ok: boolean; erro?: string }[] = [];
-async function teste(nome: string, corpo: () => Promise<void>): Promise<void> {
+async function executar(nome: string, corpo: () => Promise<void>): Promise<void> {
   try {
     await corpo();
     resultados.push({ nome, ok: true });
   } catch (e) {
     resultados.push({ nome, ok: false, erro: e instanceof Error ? (e.stack ?? e.message) : String(e) });
   }
+}
+
+// Cada cenário usa a própria empresa: rodam até 6 ao mesmo tempo. Os que mexem em algo global rodam sozinhos no fim.
+const paralelos: (() => Promise<void>)[] = [];
+const sozinhos: (() => Promise<void>)[] = [];
+const teste = async (nome: string, corpo: () => Promise<void>) => void paralelos.push(() => executar(nome, corpo));
+const testeSozinho = async (nome: string, corpo: () => Promise<void>) => void sozinhos.push(() => executar(nome, corpo));
+async function rodarTodos(): Promise<void> {
+  await Promise.all(Array.from({ length: 6 }, async () => { for (let t = paralelos.shift(); t; t = paralelos.shift()) await t(); }));
+  for (const t of sozinhos) await t();
 }
 
 let seq = 0;
@@ -234,7 +245,7 @@ async function main(): Promise<void> {
     assert.equal(r2.is_error, true);
     const a = await acoes(c.usuarioId);
     assert.deepEqual(a.map((x) => [x.ferramenta, x.status]).sort(), [["apagar_tudo", "negada"], ["listar_contas", "invalida"]]);
-    assert.deepEqual(f.pedidos[0].tools.map((t) => t.name), ["listar_contas", "resumo_financeiro", "detalhar_conta", "saldo_bancario", "quem_me_deve", "margem_projeto", "consultar_estoque", "consultar_orcamentos", "resultado_dre", "consultar_notas_fiscais", "desempenho_vendas", "resumo_diario", "lancar_conta", "dar_baixa", "alterar_conta", "cancelar_conta", "desfazer_baixa", "ver_compra", "lancar_compra", "ajustar_compra", "concluir_compra", "cancelar_compra", "notas_na_sefaz", "compra_pela_chave", "movimentar_estoque", "contar_estoque", "concluir_balanco", "cancelar_balanco", "devolver_compra", "registrar_nfe_devolucao", "buscar_cliente", "cadastrar_cliente", "cadastrar_fornecedor", "transferir_entre_contas", "cadastrar_conta_bancaria", "lancar_no_banco", "alterar_projeto", "alterar_cliente", "alterar_fornecedor", "cadastrar_produto", "alterar_produto", "cadastrar_funcionario", "alterar_funcionario", "alterar_orcamento", "criar_orcamento", "responder_orcamento", "aprovar_orcamento", "emitir_nota_servico", "consultar_nota_servico", "cancelar_nota_servico", "relatorio", "fluxo_de_caixa", "criar_projeto", "encerrar_projeto", "listar_compromissos", "criar_lembrete", "avisar_antes", "cancelar_compromisso"]);
+    assert.deepEqual(f.pedidos[0].tools.map((t) => t.name), ["listar_contas", "resumo_financeiro", "detalhar_conta", "saldo_bancario", "quem_me_deve", "margem_projeto", "consultar_estoque", "consultar_orcamentos", "resultado_dre", "consultar_notas_fiscais", "desempenho_vendas", "resumo_diario", "lancar_conta", "dar_baixa", "alterar_conta", "cancelar_conta", "desfazer_baixa", "ver_compra", "lancar_compra", "ajustar_compra", "concluir_compra", "cancelar_compra", "notas_na_sefaz", "compra_pela_chave", "movimentar_estoque", "contar_estoque", "concluir_balanco", "cancelar_balanco", "devolver_compra", "registrar_nfe_devolucao", "buscar_cliente", "cadastrar_cliente", "cadastrar_fornecedor", "transferir_entre_contas", "cadastrar_conta_bancaria", "lancar_no_banco", "alterar_projeto", "alterar_cliente", "alterar_fornecedor", "cadastrar_produto", "alterar_produto", "unificar_produtos", "cadastrar_funcionario", "alterar_funcionario", "alterar_orcamento", "criar_orcamento", "responder_orcamento", "enviar_orcamento_pdf", "aprovar_orcamento", "emitir_nota_servico", "consultar_nota_servico", "cancelar_nota_servico", "relatorio", "fluxo_de_caixa", "criar_projeto", "encerrar_projeto", "listar_compromissos", "criar_lembrete", "avisar_antes", "cancelar_compromisso"]);
   });
 
   await teste("7. falar com atendente: robô fica quieto; ASSISTENTE devolve; resposta do atendente no aparelho renova", async () => {
@@ -253,6 +264,43 @@ async function main(): Promise<void> {
     const depois = () => new Date(Date.now() + 2 * 60 * 60 * 1000 + 60_000);
     assert.equal(await conversarComAssistente(msg(c.chatId, "oi"), { ...f, agora: depois }), "respondida");
     assert.equal(await atendenteRespondeu(`${marca}desconhecido@c.us`), false);
+  });
+
+  await testeSozinho("7b. pedido de atendente avisa a equipe; administrador encerra pelo WhatsApp ou #encerrar no aparelho; os outros não", async () => {
+    const cliente = await criarConta();
+    const equipe = await criarConta();
+    await prisma.usuario.update({ where: { id: equipe.usuarioId }, data: { papelPlataforma: "admin" } });
+    const envios: { chat: string; texto: string }[] = [];
+    const emails: string[] = [];
+    const f = falsos(() => ({ texto: "resposta da IA" }));
+    const deps = { ...f, enviar: async (chat: string, texto: string) => void envios.push({ chat, texto }), enviarEmail: async (m: { assunto: string }) => (emails.push(m.assunto), true) };
+    const para = (chat: string) => envios.filter((x) => x.chat === chat).map((x) => x.texto);
+    await conversarComAssistente(msg(cliente.chatId, "minha nota fiscal não sai"), deps);
+    assert.equal(await conversarComAssistente(msg(cliente.chatId, "falar com atendente"), deps), "atendente");
+    const aviso = para(equipe.chatId).at(-1)!;
+    assert.match(aviso, /Pedido de atendimento[\s\S]*minha nota fiscal não sai[\s\S]*ENCERRAR [0-9a-f]{5}/);
+    assert.equal(emails.length, 1);
+    assert.match(para(cliente.chatId).at(-1)!, /Já avisei a equipe/);
+    const comando = /ENCERRAR [0-9a-f]{5}/.exec(aviso)![0];
+    // Quem não é da equipe não encerra nada: a frase vai para a conversa normal.
+    const outro = await criarConta();
+    assert.equal(await conversarComAssistente(msg(outro.chatId, comando), deps), "respondida");
+    assert.equal(await conversarComAssistente(msg(cliente.chatId, "alguém aí?"), deps), "humano");
+    assert.equal(await conversarComAssistente(msg(equipe.chatId, "atendimentos"), deps), "equipe");
+    assert.ok(para(equipe.chatId).at(-1)!.includes(comando));
+    assert.equal(await conversarComAssistente(msg(equipe.chatId, comando.toLowerCase()), deps), "equipe");
+    assert.match(para(equipe.chatId).at(-1)!, /encerrado/);
+    assert.match(para(cliente.chatId).at(-1)!, /assistente voltou/);
+    assert.equal(await conversarComAssistente(msg(cliente.chatId, "quanto devo?"), deps), "respondida");
+    // Pelo aparelho do Elo.
+    await atendenteRespondeu(cliente.chatId);
+    assert.equal(await encerrarPeloAparelho(cliente.chatId, deps.enviar), true);
+    assert.equal(await encerrarPeloAparelho(cliente.chatId, deps.enviar), false, "encerrar de novo não manda outra mensagem");
+    // O próprio administrador em atendimento consegue encerrar o dele.
+    await conversarComAssistente(msg(equipe.chatId, "falar com atendente"), deps);
+    assert.equal(await conversarComAssistente(msg(equipe.chatId, `ENCERRAR ${equipe.usuarioId.replace(/-/g, "").slice(0, 5)}`), deps), "equipe");
+    assert.equal(await conversarComAssistente(msg(equipe.chatId, "oi"), deps), "respondida");
+    await prisma.usuario.update({ where: { id: equipe.usuarioId }, data: { papelPlataforma: null } });
   });
 
   await teste("8. a mesma mensagem entregue duas vezes é respondida uma vez", async () => {
@@ -304,7 +352,7 @@ async function main(): Promise<void> {
     assert.equal(f.pedidos.length, 0);
   });
 
-  await teste("12. memória parada há mais de 24 h é apagada; atendimento humano em curso é mantido", async () => {
+  await testeSozinho("12. memória parada há mais de 24 h é apagada; atendimento humano em curso é mantido", async () => {
     const parada = await criarConta();
     const humano = await criarConta();
     const f = falsos(() => ({ texto: "ok" }));
@@ -317,7 +365,7 @@ async function main(): Promise<void> {
     assert.equal(await prisma.conversaWhatsapp.count({ where: { usuarioId: humano.usuarioId } }), 1);
   });
 
-  await teste("12b. auditoria com mais de 180 dias perde o conteúdo do pedido, mas a linha fica; a recente fica inteira", async () => {
+  await testeSozinho("12b. auditoria com mais de 180 dias perde o conteúdo do pedido, mas a linha fica; a recente fica inteira", async () => {
     const c = await criarConta();
     const base = { empresaId: c.empresaId, usuarioId: c.usuarioId, ferramenta: "lancar_conta", status: "confirmada", registroId: "r1" };
     const velha = await prisma.acaoAssistente.create({ data: { ...base, mensagemId: "m-velha", resumoPedido: "Paguei o Souza", argumentos: { favorecido: "Souza" }, detalhe: "ok", criadoEm: "2026-01-01T12:00:00.000Z" } });
@@ -331,7 +379,7 @@ async function main(): Promise<void> {
     assert.equal(n.resumoPedido, "Paguei a Vivo");
   });
   // ---------------- Etapa 3: escrita com confirmação ----------------
-  const LANCAR = (extra: Record<string, unknown> = {}) => ({ nome: "lancar_conta", args: { tipo: "pagar", valor: 150, favorecido: "Vivo Fibra", descricao: "Internet do escritório", vencimento: "2026-12-10", ...extra } });
+  const LANCAR = (extra: Record<string, unknown> = {}) => ({ nome: "lancar_conta", args: { despesa_geral: true, tipo: "pagar", valor: 150, favorecido: "Vivo Fibra", descricao: "Internet do escritório", vencimento: "2026-12-10", ...extra } });
   const contasDe = (empresaId: string) => prisma.contaFinanceira.findMany({ where: { empresaId } });
 
   await teste("13. lançar: a IA só propõe; o resumo é do sistema; nada grava até o SIM; o SIM grava sem chamar a IA", async () => {
@@ -539,7 +587,7 @@ async function main(): Promise<void> {
   await teste("21. lançar já pago e aviso de duplicidade no resumo", async () => {
     const c = await criarConta();
     await lancar(c, { valor: 80, favorecido: "Oficina", vencimento: hoje() });
-    const f = falsos([{ ferramentas: [{ nome: "lancar_conta", args: { tipo: "pagar", valor: 80, favorecido: "Oficina Zé", descricao: "Manutenção", ja_pago: true } }] }]);
+    const f = falsos([{ ferramentas: [{ nome: "lancar_conta", args: { despesa_geral: true, tipo: "pagar", valor: 80, favorecido: "Oficina Zé", descricao: "Manutenção", ja_pago: true } }] }]);
     await conversarComAssistente(msg(c.chatId, "paguei 80 de manutenção"), f);
     assert.match(f.enviadas[0], /já paga em/);
     assert.match(f.enviadas[0], /Atenção: já existe uma conta com o mesmo valor/);
@@ -548,7 +596,7 @@ async function main(): Promise<void> {
     assert.equal(nova.status, "baixada");
     assert.equal(nova.dataBaixa, hoje());
     // Mesmo valor e data, mas outro favorecido: sem aviso (não é a mesma conta).
-    const f2 = falsos([{ ferramentas: [{ nome: "lancar_conta", args: { tipo: "pagar", valor: 80, favorecido: "Padaria", descricao: "Café", ja_pago: true } }] }]);
+    const f2 = falsos([{ ferramentas: [{ nome: "lancar_conta", args: { despesa_geral: true, tipo: "pagar", valor: 80, favorecido: "Padaria", descricao: "Café", ja_pago: true } }] }]);
     await conversarComAssistente(msg(c.chatId, "paguei 80 de café"), f2);
     assert.ok(!/Atenção/.test(f2.enviadas[0]), f2.enviadas[0]);
   });
@@ -851,7 +899,7 @@ async function main(): Promise<void> {
     const semDv = `3419${fator}${"0000025000"}1091234567890123456789012`;
     const codigo = semDv.slice(0, 4) + modulo11Bancario(semDv) + semDv.slice(4);
     const linha = (lerBoleto(codigo, hoje()) as BoletoLido).linhaDigitavel;
-    const pedir = (cod: string) => falsos([{ ferramentas: [{ nome: "lancar_conta", args: { tipo: "pagar", favorecido: "Casa do Construtor", descricao: "Material elétrico", codigo_boleto: cod } }] }, { texto: "ok" }]);
+    const pedir = (cod: string) => falsos([{ ferramentas: [{ nome: "lancar_conta", args: { despesa_geral: true, tipo: "pagar", favorecido: "Casa do Construtor", descricao: "Material elétrico", codigo_boleto: cod } }] }, { texto: "ok" }]);
 
     const f = pedir(linha);
     await conversarComAssistente(msg(c.chatId, `lança esse boleto da Casa do Construtor ${linha}`), f);
@@ -876,7 +924,7 @@ async function main(): Promise<void> {
     assert.equal(await prisma.contaFinanceira.count({ where: { empresaId: c.empresaId } }), 1);
   });
 
-  await teste("32. resumo diário: liga pelo assistente; sai uma vez por dia depois das 8h; dia vazio não manda; desligar para", async () => {
+  await testeSozinho("32. resumo diário: liga pelo assistente; sai uma vez por dia depois das 8h; dia vazio não manda; desligar para", async () => {
     const c = await criarConta();
     const f = falsos([{ ferramentas: [{ nome: "resumo_diario", args: { ativo: true } }] }, { texto: "Ligado." }]);
     await conversarComAssistente(msg(c.chatId, "quero um resumo todo dia"), f);
@@ -909,6 +957,7 @@ async function main(): Promise<void> {
     const amanha = new Date(`${diasDeHoje(1)}T12:00:00Z`);
     assert.equal((await rodar(amanha)).enviadas.length, 0);
   });
+  await rodarTodos();
 }
 
 async function limpar(): Promise<void> {
@@ -947,6 +996,7 @@ main()
     await limpar().catch((err) => console.error("FALHA NA LIMPEZA — conferir registros com o marcador", marca, err));
     const sobraram = await prisma.empresa.count({ where: { razaoSocial: { startsWith: marca } } }).catch(() => -1);
     await prisma.$disconnect();
+    resultados.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR", { numeric: true }));
     for (const r of resultados) console.log(`${r.ok ? "ok    " : "FALHOU"} ${r.nome}${r.erro ? `\n         ${r.erro}` : ""}`);
     const falhas = resultados.filter((r) => !r.ok).length;
     console.log(`\n${resultados.length - falhas}/${resultados.length} cenários passaram. Empresas que sobraram: ${sobraram}.`);

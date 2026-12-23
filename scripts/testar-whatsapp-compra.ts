@@ -16,13 +16,20 @@ const prisma = new PrismaClient();
 const marca = `wac-${randomBytes(3).toString("hex")}`;
 const iso = () => new Date().toISOString();
 const resultados: { nome: string; ok: boolean; erro?: string }[] = [];
-async function teste(nome: string, corpo: () => Promise<void>) {
+async function executar(nome: string, corpo: () => Promise<void>): Promise<void> {
   try {
     await corpo();
     resultados.push({ nome, ok: true });
   } catch (e) {
     resultados.push({ nome, ok: false, erro: e instanceof Error ? (e.stack ?? e.message) : String(e) });
   }
+}
+
+// Cada cenário usa a própria empresa: rodam até 6 ao mesmo tempo.
+const paralelos: (() => Promise<void>)[] = [];
+const teste = async (nome: string, corpo: () => Promise<void>) => void paralelos.push(() => executar(nome, corpo));
+async function rodarTodos(): Promise<void> {
+  await Promise.all(Array.from({ length: 6 }, async () => { for (let t = paralelos.shift(); t; t = paralelos.shift()) await t(); }));
 }
 
 let seq = 0;
@@ -93,7 +100,7 @@ async function main() {
   const barra = await prisma.obra.create({ data: { empresaId: c.empresaId, nome: "Casa Barra", cliente: "Cliente", status: "em_andamento", dataInicio: "2026-11-01", criadoEm: iso(), atualizadoEm: iso() } });
   await prisma.produto.create({ data: { empresaId: c.empresaId, nome: "Agua mineral 500ml", unidade: "un", criadoEm: iso(), atualizadoEm: iso() } });
 
-  await teste("1. XML na conversa vira rascunho, sem cadastrar produto nem mexer em estoque ou financeiro", async () => {
+  await executar("1. XML na conversa vira rascunho, sem cadastrar produto nem mexer em estoque ou financeiro", async () => {
     assert.equal(await processarFotoRecebida(arquivo(c.chatId), deps(XML)), "rascunho");
     const compra = await compraDe(c.empresaId);
     assert.equal(compra.status, "rascunho");
@@ -103,13 +110,13 @@ async function main() {
     assert.equal(await prisma.produto.count({ where: { empresaId: c.empresaId } }), 1);
     assert.equal(await prisma.contaFinanceira.count({ where: { empresaId: c.empresaId } }), 0);
     assert.match(enviadas.at(-1)!, /AGUA CX C\/12/);
-    assert.match(enviadas.at(-1)!, /CONCLUIR/);
+    assert.match(enviadas.at(-1)!, /Qual produto é[\s\S]*a\) Agua mineral 500ml/, "a nota traz só parte do nome: pergunta");
     assert.doesNotMatch(enviadas.at(-1)!, /http/);
     assert.equal(await processarFotoRecebida(arquivo(c.chatId), deps(XML)), "nao_leu", "a mesma nota não entra de novo");
     assert.match(enviadas.at(-1)!, /já foi lançada/);
   });
 
-  await teste("2. ajusta por conversa: produto, conversão, parte para um projeto e parcelas", async () => {
+  await executar("2. ajusta por conversa: produto, conversão, parte para um projeto e parcelas", async () => {
     const r = await dizer(c.chatId, "o 1 é água mineral, a caixa tem 12, 4 sacos de cimento pra Barra, em 2x a primeira dia 10/01", {
       nome: "ajustar_compra",
       args: {
@@ -131,7 +138,7 @@ async function main() {
     assert.match(r.resposta, /4 para Casa Barra/);
   });
 
-  await teste("3. projeto ou item que não existe vira pergunta, sem mudar nada", async () => {
+  await executar("3. projeto ou item que não existe vira pergunta, sem mudar nada", async () => {
     const antes = JSON.stringify((await compraDe(c.empresaId)).itens.map((i) => i.destinos));
     const r = await dizer(c.chatId, "manda tudo pra obra lua", { nome: "ajustar_compra", args: { projeto_de_tudo: "Lua" } });
     assert.match(r.falhas[0]!, /Casa Barra/);
@@ -139,7 +146,7 @@ async function main() {
     assert.match((await dizer(c.chatId, "o 9 é cimento", { nome: "ajustar_compra", args: { itens: [{ item: 9, produto: "cimento" }] } })).falhas[0]!, /não existe o item 9/);
   });
 
-  await teste("4. concluir pede SIM; o SIM cadastra o que falta, dá entrada no estoque e gera as parcelas", async () => {
+  await executar("4. concluir pede SIM; o SIM cadastra o que falta, dá entrada no estoque e gera as parcelas", async () => {
     const r = await dizer(c.chatId, "concluir", { nome: "concluir_compra", args: {} });
     assert.match(r.resposta, /cadastrar 1 produto/);
     assert.match(r.resposta, /\*SIM\*/);
@@ -155,7 +162,7 @@ async function main() {
     assert.equal(saldos.filter((s) => s.produto.nome === "Agua mineral 500ml").reduce((t, s) => t + s.quantidade, 0), 24);
   });
 
-  await teste("5. sem nota: conta o que comprou, um vencimento só, já pago", async () => {
+  await executar("5. sem nota: conta o que comprou, um vencimento só, já pago", async () => {
     const d = await criarConta();
     const r = await dizer(d.chatId, "comprei 3 baldes de tinta por 300 no Zé das Tintas", {
       nome: "lancar_compra",
@@ -170,7 +177,7 @@ async function main() {
     assert.deepEqual(contas.map((x) => [x.status, deCentavos(x.valorCentavos)]), [["baixada", 300]]);
   });
 
-  await teste("6. vencimento escolhido numa parcela só é respeitado", async () => {
+  await executar("6. vencimento escolhido numa parcela só é respeitado", async () => {
     const d = await criarConta();
     await dizer(d.chatId, "comprei areia, vence dia 15", { nome: "lancar_compra", args: { fornecedor: "Areal", itens: [{ descricao: "Areia", quantidade: 1, valor_unitario: 150 }], primeiro_vencimento: "2027-03-15" } });
     await dizer(d.chatId, "concluir", { nome: "concluir_compra", args: {} });
@@ -180,7 +187,7 @@ async function main() {
     assert.equal(conta.status, "em_aberto");
   });
 
-  await teste("7. se o rascunho muda depois do resumo, o SIM não efetiva; cancelar também pede SIM", async () => {
+  await executar("7. se o rascunho muda depois do resumo, o SIM não efetiva; cancelar também pede SIM", async () => {
     const d = await criarConta();
     await dizer(d.chatId, "comprei prego", { nome: "lancar_compra", args: { fornecedor: "Ferragem", itens: [{ descricao: "Prego", quantidade: 1, valor_unitario: 20 }] } });
     await dizer(d.chatId, "concluir", { nome: "concluir_compra", args: {} });
@@ -251,7 +258,7 @@ async function main() {
 
   await teste("11. pagamento parcial com juros, restante com novo vencimento, e desfazer a baixa", async () => {
     const d = await criarConta();
-    await confirmar(d.chatId, "internet 100 dia 10", "lancar_conta", { tipo: "pagar", valor: 100, favorecido: "Vivo", descricao: "Internet", vencimento: "2027-01-10" });
+    await confirmar(d.chatId, "internet 100 dia 10", "lancar_conta", { tipo: "pagar", valor: 100, favorecido: "Vivo", descricao: "Internet", vencimento: "2027-01-10", despesa_geral: true });
     const ref = (await contasDe(d.empresaId))[0]!.id.slice(0, 8);
     const demais = await dizer(d.chatId, "paguei 200", { nome: "dar_baixa", args: { ref, valor_pago: 200 } });
     assert.match(demais.falhas[0]!, /passou/);
@@ -269,7 +276,7 @@ async function main() {
     const d = await criarConta();
     await obra(d.empresaId, "Barra");
     const centro = await obra(d.empresaId, "Centro");
-    await confirmar(d.chatId, "tinta 90", "lancar_conta", { tipo: "pagar", valor: 90, favorecido: "Tintas", descricao: "Tinta", vencimento: "2027-01-10" });
+    await confirmar(d.chatId, "tinta 90", "lancar_conta", { tipo: "pagar", valor: 90, favorecido: "Tintas", descricao: "Tinta", vencimento: "2027-01-10", despesa_geral: true });
     const ref = (await contasDe(d.empresaId))[0]!.id.slice(0, 8);
     await confirmar(d.chatId, "60 Barra 30 Centro", "alterar_conta", { ref, divisao: [{ projeto: "Barra", valor: 60 }, { projeto: "Centro", valor: 30 }] });
     await confirmar(d.chatId, "na verdade foi 120", "alterar_conta", { ref, valor: 120, categoria: "fretes" });
@@ -280,6 +287,54 @@ async function main() {
     assert.equal(conta!.obraId, centro.id);
     assert.equal(conta!.rateios.length, 0);
   });
+
+  await teste("13. despesa sem projeto: pergunta se é de algum projeto; fixa (aluguel) não pergunta; geral ou projeto dito segue", async () => {
+    const d = await criarConta();
+    await obra(d.empresaId, "Barra");
+    const sem = await dizer(d.chatId, "gasolina 180", { nome: "lancar_conta", args: { tipo: "pagar", valor: 180, favorecido: "Posto", descricao: "Gasolina", ja_pago: true, categoria: "custo_transporte" } });
+    assert.match(sem.falhas[0]!, /Projetos: Barra/);
+    await confirmar(d.chatId, "é geral", "lancar_conta", { tipo: "pagar", valor: 180, favorecido: "Posto", descricao: "Gasolina", ja_pago: true, categoria: "custo_transporte", despesa_geral: true });
+    const comProjeto = await confirmar(d.chatId, "gasolina 90 da Barra", "lancar_conta", { tipo: "pagar", valor: 90, favorecido: "Posto", descricao: "Gasolina", ja_pago: true, categoria: "custo_transporte", projeto: "Barra" });
+    assert.match(comProjeto.resumo, /Projeto: Barra/);
+    await confirmar(d.chatId, "aluguel 3000 dia 10", "lancar_conta", { tipo: "pagar", valor: 3000, favorecido: "Imobiliária", descricao: "Aluguel", vencimento: "2027-01-10", categoria: "aluguel" });
+    assert.equal((await contasDe(d.empresaId)).length, 3);
+    const sc = await confirmar(d.chatId, "50 pro João, geral", "lancar_conta", { tipo: "pagar", valor: 50, favorecido: "João", descricao: "Diversos", ja_pago: true, despesa_geral: true });
+    assert.match(sc.resumo, /Categoria: Outros custos/);
+    await confirmar(d.chatId, "material 900 em 3x, só despesa", "lancar_conta", { tipo: "pagar", valor: 900, favorecido: "Material", descricao: "Material", categoria: "custo_produtos", parcelas: 3, vencimento: "2027-01-10", forma_pagamento: "cartao_credito", projeto: "Barra" });
+    const contas = await contasDe(d.empresaId);
+    assert.ok(contas.every((x) => x.categoria), "toda conta lançada pela conversa tem categoria");
+    assert.equal(contas.filter((x) => x.categoria === "custo_produtos" && x.obraId).length, 3);
+  });
+  await teste("14. 'cimento' com vários cadastrados: mostra as opções em letras, não conclui sem escolher, e nunca escolhe sozinho", async () => {
+    const d = await criarConta();
+    const t = { empresaId: d.empresaId, criadoEm: iso(), atualizadoEm: iso() };
+    await prisma.produto.createMany({ data: [{ ...t, nome: "Cimento CP-II 50kg", marca: "Votoran" }, { ...t, nome: "Cimento CP-II 25kg", marca: "Votoran" }, { ...t, nome: "Cimento CP-III 50kg", marca: "Mauá" }, { ...t, nome: "Cimento velho", ativo: false }] });
+    const r = await dizer(d.chatId, "20 sacos de cimento por 900 em 3x no cartão", { nome: "lancar_compra", args: { fornecedor: "Puma", parcelas: 3, forma_pagamento: "cartao_credito", itens: [{ descricao: "Saco de cimento", quantidade: 20, valor_total: 900 }] } });
+    assert.match(r.resposta, /Qual produto é[\s\S]*a\) Cimento CP-II 25kg · Votoran\n\s*b\) Cimento CP-II 50kg · Votoran\n\s*c\) Cimento CP-III 50kg · Mauá\n\s*d\) Cadastrar produto novo/);
+    assert.ok(!r.resposta.includes("velho"), "produto desativado não aparece");
+    assert.match(r.resposta, /não disse o vencimento/);
+    assert.ok(!r.resposta.includes("CONCLUIR"), "primeiro escolhe o produto");
+    const cedo = await dizer(d.chatId, "concluir", { nome: "concluir_compra", args: {} });
+    assert.match(cedo.resposta, /falta dizer qual é o produto/);
+    assert.equal(await prisma.acaoAssistente.count({ where: { empresaId: d.empresaId, status: "aguardando_confirmacao" } }), 0);
+    // Meia escolha ainda é ambígua: volta a lista.
+    assert.match((await dizer(d.chatId, "cp-ii", { nome: "ajustar_compra", args: { itens: [{ item: 1, produto: "cimento cp-ii" }] } })).falhas[0]!, /a\) Cimento CP-II 25kg[\s\S]*b\) Cimento CP-II 50kg/);
+    const certo = await dizer(d.chatId, "b", { nome: "ajustar_compra", args: { itens: [{ item: 1, produto: "Cimento CP-II 50kg · Votoran" }] } });
+    assert.match(certo.resposta, /→ Cimento CP-II 50kg/);
+    assert.match((await dizer(d.chatId, "concluir", { nome: "concluir_compra", args: {} })).resposta, /\*SIM\*/);
+    await dizer(d.chatId, "sim");
+    assert.equal(await prisma.produto.count({ where: { empresaId: d.empresaId } }), 4, "nenhum produto repetido foi criado");
+    // Comprar de novo do mesmo fornecedor pergunta outra vez: pode ser outro tipo.
+    assert.match((await dizer(d.chatId, "mais cimento", { nome: "lancar_compra", args: { fornecedor: "Puma", itens: [{ descricao: "Saco de cimento", quantidade: 1, valor_total: 45 }] } })).resposta, /Qual produto é/);
+    // Todos novos, dito pela pessoa.
+    await dizer(d.chatId, "outra", { nome: "lancar_compra", args: { fornecedor: "Leroy", itens: [{ descricao: "Cimento branco 1kg", quantidade: 1, valor_total: 10 }] } });
+    assert.match((await dizer(d.chatId, "cadastra como novo", { nome: "concluir_compra", args: { cadastrar_novos: true } })).resposta, /1 produto\(s\) novo\(s\)/);
+    // Projeto encerrado: diz isso e oferece reativar.
+    await prisma.obra.create({ data: { ...t, nome: "Casa do Zé", cliente: "Zé", status: "concluida", dataInicio: "2026-01-01" } });
+    assert.match((await dizer(d.chatId, "x", { nome: "lancar_compra", args: { fornecedor: "Leroy", projeto: "casa do zé", itens: [{ descricao: "Prego", quantidade: 1, valor_total: 10 }] } })).falhas[0]!, /ENCERRADO[\s\S]*reativar/);
+  });
+
+  await rodarTodos();
 }
 
 async function limpar() {
@@ -316,6 +371,7 @@ main()
     await limpar().catch((err) => console.error("FALHA NA LIMPEZA — conferir registros com o marcador", marca, String(err).slice(0, 300)));
     const sobraram = await prisma.empresa.count({ where: { razaoSocial: { startsWith: marca } } }).catch(() => -1);
     await prisma.$disconnect();
+    resultados.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR", { numeric: true }));
     for (const r of resultados) console.log(`${r.ok ? "ok    " : "FALHOU"} ${r.nome}${r.erro ? `\n         ${r.erro}` : ""}`);
     const falhas = resultados.filter((r) => !r.ok).length;
     console.log(`\n${resultados.length - falhas}/${resultados.length} cenários passaram. Empresas que sobraram: ${sobraram}.`);

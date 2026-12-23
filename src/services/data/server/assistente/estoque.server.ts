@@ -4,11 +4,12 @@ import { prisma } from "@/lib/prisma";
 import { ACESSO } from "@/lib/auth/modulos";
 import { diferenca } from "@/lib/erp/balanco";
 import { formatarNumeroCompra } from "@/lib/compras";
+import { buscarProdutos, opcoesDeProduto, rotuloDoProduto } from "@/lib/estoque/buscaProduto";
 import { normalizarBusca } from "@/lib/rede/texto";
 import { cancelarBalanco, criarBalanco, efetivarBalanco, gravarBalanco, obterBalanco } from "../balancoCore.server";
 import { cancelarDevolucao, criarDevolucao, devolviveis, efetivarDevolucao, obterDevolucao, registrarNfeDevolucao, salvarDevolucao } from "../devolucaoCore.server";
 import { destinadoAoProjeto, garantirDeposito, listarDepositos, movimentar, valorDeReferencia, type ContextoDeposito } from "../depositoCore.server";
-import { data, ferramenta, PedidoIncompleto, real, type ContextoFerramenta, type Ferramenta } from "./ferramentas.server";
+import { avisoDeEncerrado, data, ferramenta, PedidoIncompleto, real, type ContextoFerramenta, type Ferramenta } from "./ferramentas.server";
 import type { BalancoDetalhado } from "@/types/balanco";
 
 // Estoque inteiro pela conversa: entrada, saída, transferência, destinar a um projeto, devolver do projeto, balanço
@@ -30,19 +31,17 @@ function contexto(ctx: ContextoFerramenta, escrever: boolean): ContextoDeposito 
 }
 
 /** Produto pelo nome, SKU ou código de barras. Ambíguo ou desconhecido vira pergunta. */
-export async function produtoPeloNome(empresaId: string, dito: string): Promise<{ id: string; nome: string; unidade: string | null }> {
-  const alvo = normalizarBusca(dito);
+export async function produtoPeloNome(empresaId: string, dito: string, { novo = false, seNovo = "Material novo entra pela compra de mercadoria ou por cadastrar_produto." }: { novo?: boolean; seNovo?: string } = {}): Promise<{ id: string; nome: string; unidade: string | null }> {
   const produtos = await prisma.produto.findMany({
     where: { empresaId, ativo: true },
-    select: { id: true, nome: true, sku: true, unidade: true, codigoBarras: true, codigosBarrasExtras: true },
+    select: { id: true, nome: true, marca: true, referencia: true, sku: true, unidade: true, codigoBarras: true, codigosBarrasExtras: true, saldos: { select: { quantidade: true } } },
     take: 5000,
   });
-  const exato = produtos.filter((p) => normalizarBusca(p.nome) === alvo || (p.sku && normalizarBusca(p.sku) === alvo) || [p.codigoBarras, ...p.codigosBarrasExtras].some((c) => c && c === dito.trim()));
-  const palavras = alvo.split(" ").filter(Boolean);
-  const achados = exato.length > 0 ? exato : produtos.filter((p) => palavras.every((w) => normalizarBusca(p.nome).includes(w)));
-  if (achados.length === 1) return achados[0]!;
-  if (achados.length > 1) throw new PedidoIncompleto(`Mais de um produto combina com "${dito}". Pergunte qual: ${achados.slice(0, 8).map((p) => p.nome).join("; ")}.`);
-  throw new PedidoIncompleto(`Não há produto "${dito}" no estoque. Se for material novo, ele entra pela compra de mercadoria.`);
+  const { tipo, achados } = buscarProdutos(dito, produtos);
+  if (tipo === "exato" || (tipo === "contem" && achados.length === 1)) return achados[0]!;
+  if (tipo === "nenhum") throw new PedidoIncompleto(`Não há produto com "${dito}" no estoque. ${seNovo}`);
+  const comSaldo = achados.map((p) => `${rotuloDoProduto(p)} (${qtd(p.saldos.reduce((s, x) => s + x.quantidade, 0))} ${p.unidade ?? "un"} em estoque)`);
+  throw new PedidoIncompleto([`Pergunte qual produto é "${dito}", mostrando a lista exatamente assim, uma opção por linha:`, ...opcoesDeProduto(comSaldo, { novo }), `A pessoa responde a letra; use o nome sem o saldo. ${seNovo}`].join("\n"));
 }
 
 /** Depósito pelo nome; sem nome, o padrão. Só um depósito ativo? Esse mesmo. */
@@ -70,7 +69,7 @@ export async function projetoPeloNome(empresaId: string, dito: string): Promise<
   const iguais = obras.filter((o) => normalizarBusca(o.nome) === alvo);
   const achadas = iguais.length > 0 ? iguais : obras.filter((o) => normalizarBusca(o.nome).includes(alvo));
   if (achadas.length === 1) return achadas[0]!;
-  throw new PedidoIncompleto(`Não achei um único projeto "${dito}". Pergunte qual: ${(achadas.length > 1 ? achadas : obras).slice(0, 10).map((o) => o.nome).join("; ") || "nenhum projeto ativo"}.`);
+  throw new PedidoIncompleto(`${(achadas.length === 0 && (await avisoDeEncerrado(empresaId, dito))) || `Não achei um único projeto "${dito}". `}Pergunte qual: ${(achadas.length > 1 ? achadas : obras).slice(0, 10).map((o) => o.nome).join("; ") || "nenhum projeto ativo"}.`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -125,7 +124,7 @@ const movimentarEstoque = ferramenta({
     const descritas: string[] = [];
     let custoTotal = 0;
     for (const item of a.itens) {
-      const produto = await produtoPeloNome(c.empresaId, item.produto);
+      const produto = await produtoPeloNome(c.empresaId, item.produto, { novo: a.tipo === "entrada" });
       if (linhas.some((l) => l.produtoId === produto.id)) throw new PedidoIncompleto(`"${produto.nome}" apareceu duas vezes. Junte as quantidades.`);
       // Sai do depósito: confere o saldo antes, para o aviso vir agora e não depois do SIM.
       if (a.tipo === "saida" || a.tipo === "transferencia" || a.tipo === "destinar") {

@@ -1,4 +1,5 @@
 import "server-only";
+import type { ArquivoParaEnviar } from "@/lib/whatsapp/cliente.server";
 import { z } from "zod";
 import type Anthropic from "@anthropic-ai/sdk";
 import { prisma } from "@/lib/prisma";
@@ -65,6 +66,10 @@ export interface ResultadoFerramenta {
   proposta?: Proposta;
   /** Registro gravado direto (lembrete), para a auditoria. */
   registroId?: string;
+  /** Este texto já é a resposta: vai para a pessoa como está, sem passar de novo pela IA (que às vezes resumia e trocava dados). */
+  responder?: string;
+  /** Documento a mandar na própria conversa de quem pediu; `dados` só chega à IA se o envio der certo. */
+  arquivo?: ArquivoParaEnviar;
   /** Contas citadas, para lembrar "aquela conta" na próxima mensagem (só a referência curta e um rótulo). */
   citadas?: ContaCitada[];
 }
@@ -72,6 +77,14 @@ export interface ResultadoFerramenta {
 export interface ContaCitada {
   ref: string;
   rotulo: string;
+}
+
+/** O projeto dito existe, mas está encerrado? Devolve a frase para a IA oferecer reativar, em vez de "não existe". */
+export async function avisoDeEncerrado(empresaId: string, dito: string): Promise<string> {
+  const alvo = normalizarBusca(dito);
+  const encerradas = await prisma.obra.findMany({ where: { empresaId, ehDeposito: false, status: "concluida" }, select: { nome: true }, orderBy: { atualizadoEm: "desc" }, take: 500 });
+  const achada = encerradas.find((o) => normalizarBusca(o.nome) === alvo) ?? encerradas.find((o) => normalizarBusca(o.nome).includes(alvo));
+  return achada ? `O projeto "${achada.nome}" está ENCERRADO e não recebe lançamento. Diga isso e pergunte se é para reativar (alterar_projeto com status em_andamento) ou usar outro. ` : "";
 }
 
 /** Só para inferir os tipos dos argumentos a partir do esquema zod. */
